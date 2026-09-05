@@ -65,9 +65,9 @@ class AudioTrack {
    * Data is copied over and actual number of bytes written (>= 0)
    * is returned, or no data is copied and a negative status code
    * is returned (even when |blocking| is true).
-   * When |blocking| is false, AudioSink will immediately return after
+   * When |blocking| is false, Write returns immediately after
    * part of or full |buffer| is copied over.
-   * When |blocking| is true, AudioSink will wait to copy the entire
+   * When |blocking| is true, Write waits to copy the entire
    * buffer, unless an error occurs or the copy operation is
    * prematurely stopped.
    */
