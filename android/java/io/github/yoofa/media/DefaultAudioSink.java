@@ -221,9 +221,18 @@ public class DefaultAudioSink implements AudioSink {
     public void flush() {
         if (audioTrack != null) {
             Log.i(TAG, "flush");
+            boolean restart = audioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING;
+            // Android ignores flush while playing. Pause first so both queued
+            // data and playback position actually enter the new epoch.
+            if (restart) {
+                audioTrack.pause();
+            }
             audioTrack.flush();
             framesWritten = 0;
             resetPositionTracker();
+            if (restart) {
+                audioTrack.play();
+            }
         }
     }
 
@@ -312,24 +321,31 @@ public class DefaultAudioSink implements AudioSink {
     }
 
     @Override
-    public boolean getTimestamp(long[] framePosition, long[] nanoTime) {
+    public int getTimestamp(long[] framePosition, long[] nanoTime) {
         if (audioTrack == null) {
-            return false;
+            return 0;
         }
         AudioTimestamp ts = new AudioTimestamp();
         try {
             if (audioTrack.getTimestamp(ts)) {
                 framePosition[0] = ts.framePosition;
                 nanoTime[0] = ts.nanoTime;
-                return true;
+                return 2; // The platform may report a server or hardware timestamp.
             }
         } catch (Exception e) {
             // fall through to estimate
         }
         // Fallback: derive position from playback head + current clock
-        framePosition[0] = audioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-        nanoTime[0] = System.nanoTime();
-        return true;
+        try {
+            if (audioTrack.getPlayState() == AudioTrack.PLAYSTATE_STOPPED) {
+                return 0;
+            }
+            framePosition[0] = audioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+            nanoTime[0] = System.nanoTime();
+            return 1;
+        } catch (IllegalStateException e) {
+            return 0;
+        }
     }
 
     // --- Private helpers ---

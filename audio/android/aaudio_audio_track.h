@@ -10,6 +10,7 @@
 
 #include <aaudio/AAudio.h>
 
+#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 
 namespace ave {
@@ -43,6 +44,10 @@ class AAudioAudioTrack : public AudioTrack {
   ssize_t Write(const void* buffer, size_t size, bool blocking) override;
 
  private:
+  bool WaitForState(aaudio_stream_state_t target);
+  int64_t epoch_frame_offset_ = 0;
+  bool epoch_valid_ = true;
+  mutable AudioTimestampTracker timestamp_tracker_;
   static aaudio_data_callback_result_t DataCallback(AAudioStream* stream,
                                                     void* userData,
                                                     void* audioData,

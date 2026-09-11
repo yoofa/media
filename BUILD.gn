@@ -16,6 +16,7 @@ group("media") {
 ave_executable("media_unittests") {
   testonly = true
   deps = [
+    "audio/test:unittest_sources",
     "codec/test:codec_unittest_sources",
     "foundation:unittest_sources",
     "//test:test_main",

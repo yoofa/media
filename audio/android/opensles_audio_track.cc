@@ -1,5 +1,7 @@
 #include "media/audio/android/opensles_audio_track.h"
 
+#include <ctime>
+
 #include "base/logging.h"
 
 namespace ave {
@@ -91,10 +93,30 @@ status_t OpenSLESAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
   if (!ts) {
     return -EINVAL;
   }
-  // OpenSLES does not provide a hardware-correlated timestamp; return zeros.
-  ts->position = 0;
-  ts->nanos = 0;
-  return INVALID_OPERATION;
+  if (!player_play_ || config_.sample_rate == 0) {
+    return INVALID_OPERATION;
+  }
+  SLmillisecond position_ms = 0;
+  timespec time{};
+  if ((*player_play_)->GetPosition(player_play_, &position_ms) !=
+          SL_RESULT_SUCCESS ||
+      position_ms == SL_TIME_UNKNOWN ||
+      clock_gettime(CLOCK_MONOTONIC, &time) != 0) {
+    return INVALID_OPERATION;
+  }
+  AudioTimestamp observation;
+  status_t result = position_ms_tracker_.Observe(
+      {.framePosition = position_ms,
+       .timeNs =
+           static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
+       .quality = AudioTimestampQuality::ESTIMATED},
+      &observation, true);
+  if (result == OK) {
+    observation.framePosition =
+        observation.framePosition * config_.sample_rate / 1000;
+    *ts = observation;
+  }
+  return result;
 }
 
 int64_t OpenSLESAudioTrack::GetBufferDurationInUs() const {
@@ -105,6 +127,7 @@ status_t OpenSLESAudioTrack::Open(audio_config_t config,
                                   AudioCallback cb,
                                   void* cookie) {
   config_ = config;
+  position_ms_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -245,6 +268,8 @@ void OpenSLESAudioTrack::Stop() {
   }
 
   is_playing_ = false;
+  (*player_buffer_queue_)->Clear(player_buffer_queue_);
+  position_ms_tracker_.Reset();
 }
 
 void OpenSLESAudioTrack::Pause() {
@@ -282,10 +307,10 @@ void OpenSLESAudioTrack::Flush() {
     return;
   }
 
-  SLresult result = (*player_buffer_queue_)->Clear(player_buffer_queue_);
-  if (result != SL_RESULT_SUCCESS) {
-    AVE_LOG(LS_ERROR) << "Failed to flush OpenSL ES buffer queue: " << result;
-    return;
+  const bool restart = is_playing_;
+  Stop();
+  if (restart) {
+    Start();
   }
 }
 

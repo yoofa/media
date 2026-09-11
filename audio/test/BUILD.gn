@@ -1,0 +1,18 @@
+import("//base/build/ave.gni")
+
+ave_executable("audio_unittests") {
+  testonly = true
+  deps = [
+    ":unittest_sources",
+    "//test:test_main",
+  ]
+}
+
+ave_source_set("unittest_sources") {
+  testonly = true
+  sources = [ "audio_timestamp_unittest.cc" ]
+  deps = [
+    "..:audio_base",
+    "//test:test_support",
+  ]
+}

@@ -42,8 +42,14 @@ class AudioTrack {
   virtual uint32_t latency() const = 0;
   virtual float msecsPerFrame() const = 0;
 
+  // Returns the best available observation closest to audio presentation.
+  // framePosition <-> timeNs is one observation, in frames and CLOCK_MONOTONIC
+  // nanoseconds. Position never wraps or decreases within a playback epoch.
+  // Open, Stop and Flush begin a new epoch; Pause/Start preserve the epoch.
+  // Returns OK only for a valid observation with a known quality. Unavailable
+  // or regressing observations return an error and leave *ts unchanged.
+  // Lifecycle operations must be serialized with timestamp queries and writes.
   virtual status_t GetTimestamp(AudioTimestamp* ts) const = 0;
-  // virtual status_t getTimestamp(AudioTimestamp& ts) const = 0;
   virtual int64_t GetBufferDurationInUs() const = 0;
 
   // if cb is nullptr, use write() to fill the buffer

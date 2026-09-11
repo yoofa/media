@@ -8,6 +8,8 @@
 #ifndef AVE_MEDIA_AUDIO_H
 #define AVE_MEDIA_AUDIO_H
 
+#include <cstdint>
+
 #include "audio_format.h"
 #include "channel_layout.h"
 
@@ -40,11 +42,20 @@ using audio_config_t = struct AudioConfig {
   uint32_t frame_size = 0;            // size of a single frame in bytes
 } __attribute__((aligned(8)));
 
-// Playback timestamp: frame position and the CLOCK_MONOTONIC nanosecond time
-// at which that position was observed. Mirrors android.media.AudioTimestamp.
+// Describes how closely an observation represents actual audio presentation.
+enum class AudioTimestampQuality {
+  UNKNOWN,    // No valid observation.
+  ESTIMATED,  // Playback head or queue/latency based estimate.
+  SYSTEM,     // Correlated position and time reported by the audio system.
+  HARDWARE,   // Position and time reported at hardware presentation.
+};
+
 struct AudioTimestamp {
-  uint32_t position = 0;  // frames played since track open
-  int64_t nanos = 0;      // CLOCK_MONOTONIC ns corresponding to |position|; 0 = unknown
+  // Absolute playback frame position since the current playback epoch.
+  int64_t framePosition = 0;
+  // CLOCK_MONOTONIC nanoseconds corresponding to framePosition.
+  int64_t timeNs = 0;
+  AudioTimestampQuality quality = AudioTimestampQuality::UNKNOWN;
 };
 
 static const audio_config_t DefaultAudioConfig{

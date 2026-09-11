@@ -42,7 +42,7 @@ class AudioSink {
   virtual float msecsPerFrame() const = 0;
 
   virtual status_t GetTimestamp(AudioTimestamp* ts) const = 0;
-  // virtual status_t getTimestamp(AudioTimestamp& ts) const = 0;
+  // Same observation and playback-epoch contract as AudioTrack::GetTimestamp.
   // virtual audio_session_t getSessionId() const = 0;
   // virtual audio_stream_type_t getAudioStreamType() const = 0;
   virtual uint32_t GetSampleRate() const = 0;

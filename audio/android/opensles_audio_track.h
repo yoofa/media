@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 
 namespace ave {
@@ -40,6 +41,8 @@ class OpenSLESAudioTrack : public AudioTrack {
   ssize_t Write(const void* buffer, size_t size, bool blocking) override;
 
  private:
+  // OpenSL ES exposes a wrapping millisecond counter instead of PCM frames.
+  mutable AudioTimestampTracker position_ms_tracker_;
   static void BufferQueueCallback(SLAndroidSimpleBufferQueueItf caller,
                                   void* context);
   status_t CreatePlayer(const AudioConfig& config);

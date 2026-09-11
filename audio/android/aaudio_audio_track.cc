@@ -110,6 +110,9 @@ status_t AAudioAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
   if (!stream_ || !ts) {
     return -EINVAL;
   }
+  if (!epoch_valid_) {
+    return INVALID_OPERATION;
+  }
   int64_t hardware_frames = 0;
   int64_t hardware_time_ns = 0;
   aaudio_result_t result = AAudioStream_getTimestamp(
@@ -117,9 +120,11 @@ status_t AAudioAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
   if (result != AAUDIO_OK) {
     return -EINVAL;
   }
-  ts->position = static_cast<uint32_t>(hardware_frames);
-  ts->nanos = hardware_time_ns;
-  return OK;
+  return timestamp_tracker_.Observe(
+      {.framePosition = hardware_frames - epoch_frame_offset_,
+       .timeNs = hardware_time_ns,
+       .quality = AudioTimestampQuality::HARDWARE},
+      ts);
 }
 
 int64_t AAudioAudioTrack::GetBufferDurationInUs() const {
@@ -160,6 +165,9 @@ status_t AAudioAudioTrack::Open(audio_config_t config,
   }
 
   config_ = config;
+  epoch_frame_offset_ = 0;
+  epoch_valid_ = true;
+  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -219,12 +227,51 @@ void AAudioAudioTrack::Stop() {
   if (!stream_) {
     return;
   }
-  (void)AAudioStream_requestStop(stream_);
+  epoch_valid_ = AAudioStream_requestStop(stream_) == AAUDIO_OK &&
+                 WaitForState(AAUDIO_STREAM_STATE_STOPPED);
+  if (epoch_valid_) {
+    epoch_frame_offset_ = AAudioStream_getFramesWritten(stream_);
+    timestamp_tracker_.Reset();
+  }
   started_ = false;
 }
 
 void AAudioAudioTrack::Flush() {
-  // AAudio has no explicit flush for output, stop/start handles it
+  if (!stream_) {
+    return;
+  }
+  const bool restart = started_;
+  auto state = AAudioStream_getState(stream_);
+  bool can_flush = state == AAUDIO_STREAM_STATE_OPEN ||
+                   state == AAUDIO_STREAM_STATE_STOPPED ||
+                   state == AAUDIO_STREAM_STATE_FLUSHED;
+  if (!can_flush) {
+    Pause();
+    can_flush = WaitForState(AAUDIO_STREAM_STATE_PAUSED);
+  }
+  epoch_valid_ = can_flush && AAudioStream_requestFlush(stream_) == AAUDIO_OK &&
+                 WaitForState(AAUDIO_STREAM_STATE_FLUSHED);
+  if (epoch_valid_) {
+    epoch_frame_offset_ = AAudioStream_getFramesWritten(stream_);
+    timestamp_tracker_.Reset();
+    if (restart) {
+      Start();
+    }
+  }
+}
+
+bool AAudioAudioTrack::WaitForState(aaudio_stream_state_t target) {
+  auto state = AAudioStream_getState(stream_);
+  // State changes are asynchronous. Bound the wait and keep timestamps invalid
+  // if the device disconnects or does not finish the transition.
+  for (int attempt = 0; attempt < 10 && state != target; ++attempt) {
+    if (state == AAUDIO_STREAM_STATE_DISCONNECTED ||
+        AAudioStream_waitForStateChange(stream_, state, &state, 100000000LL) !=
+            AAUDIO_OK) {
+      return false;
+    }
+  }
+  return state == target;
 }
 
 void AAudioAudioTrack::Pause() {

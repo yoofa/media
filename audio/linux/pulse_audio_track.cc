@@ -8,6 +8,7 @@
 #include "media/audio/linux/pulse_audio_track.h"
 
 #include <algorithm>
+#include <ctime>
 
 #include "base/attributes.h"
 #include "base/logging.h"
@@ -81,7 +82,8 @@ void PulseAudioTrack::StreamWriteCallback(pa_stream* s,
                                           size_t length,
                                           void* userdata) {
   auto* track = static_cast<PulseAudioTrack*>(userdata);
-  if (!track->callback_) {
+  LATE(pa_threaded_mainloop_signal)(track->mainloop_, 0);
+  if (!track->callback_ || !track->playing_) {
     return;
   }
 
@@ -97,6 +99,9 @@ void PulseAudioTrack::StreamWriteCallback(pa_stream* s,
   // Write to PulseAudio stream
   int err = LATE(pa_stream_write)(s, track->temp_buffer_.get(), length, nullptr,
                                   0, PA_SEEK_RELATIVE);
+  if (err >= 0) {
+    track->bytes_written_ += static_cast<int64_t>(length);
+  }
   if (err < 0) {
     AVE_LOG(LS_ERROR) << "PulseAudio write in callback failed: "
                       << LATE(pa_strerror)(err);
@@ -175,6 +180,8 @@ status_t PulseAudioTrack::Open(audio_config_t config,
   }
 
   config_ = config;
+  bytes_written_ = 0;
+  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -220,8 +227,9 @@ status_t PulseAudioTrack::Open(audio_config_t config,
   // connect to sink
   int err = LATE(pa_stream_connect_playback)(
       stream_, nullptr, &attr,
-      static_cast<pa_stream_flags_t>(PA_STREAM_ADJUST_LATENCY |
-                                     PA_STREAM_AUTO_TIMING_UPDATE),
+      static_cast<pa_stream_flags_t>(
+          PA_STREAM_ADJUST_LATENCY | PA_STREAM_START_CORKED |
+          PA_STREAM_INTERPOLATE_TIMING | PA_STREAM_AUTO_TIMING_UPDATE),
       nullptr, nullptr);
 
   if (err < 0) {
@@ -270,6 +278,9 @@ ssize_t PulseAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
   size_t write_size = std::min(size, writable);
   int err = LATE(pa_stream_write)(stream_, buffer, write_size, nullptr, 0,
                                   PA_SEEK_RELATIVE);
+  if (err >= 0) {
+    bytes_written_ += static_cast<int64_t>(write_size);
+  }
 
   LATE(pa_threaded_mainloop_unlock)(mainloop_);
 
@@ -290,27 +301,28 @@ status_t PulseAudioTrack::Start() {
     return 0;
   }
 
+  LATE(pa_threaded_mainloop_lock)(mainloop_);
   playing_ = true;
-  return 0;
+  bool success = WaitForOperation(
+      LATE(pa_stream_cork)(stream_, 0, OperationCallback, this));
+  playing_ = success;
+  LATE(pa_threaded_mainloop_unlock)(mainloop_);
+  return success ? OK : INVALID_OPERATION;
 }
 
 void PulseAudioTrack::Stop() {
-  if (!ready_) {
-    return;
-  }
-  if (!playing_) {
-    return;
-  }
-
-  LATE(pa_threaded_mainloop_lock)(mainloop_);
-  LATE(pa_stream_disconnect)(stream_);
-  LATE(pa_threaded_mainloop_unlock)(mainloop_);
-
-  playing_ = false;
+  Pause();
+  Flush();
 }
 
 void PulseAudioTrack::Pause() {
-  Stop();
+  if (!ready_) {
+    return;
+  }
+  LATE(pa_threaded_mainloop_lock)(mainloop_);
+  playing_ = false;
+  WaitForOperation(LATE(pa_stream_cork)(stream_, 1, OperationCallback, this));
+  LATE(pa_threaded_mainloop_unlock)(mainloop_);
 }
 
 void PulseAudioTrack::Flush() {
@@ -318,14 +330,47 @@ void PulseAudioTrack::Flush() {
     return;
   }
 
-  Stop();
-  Start();
+  LATE(pa_threaded_mainloop_lock)(mainloop_);
+  const bool was_playing = playing_;
+  playing_ = false;
+  if (WaitForOperation(
+          LATE(pa_stream_flush)(stream_, OperationCallback, this))) {
+    bytes_written_ = 0;
+    timestamp_tracker_.Reset();
+    WaitForOperation(
+        LATE(pa_stream_update_timing_info)(stream_, OperationCallback, this));
+  }
+  playing_ = was_playing;
+  LATE(pa_threaded_mainloop_unlock)(mainloop_);
+}
+
+void PulseAudioTrack::OperationCallback(pa_stream*,
+                                        int success,
+                                        void* userdata) {
+  auto* self = static_cast<PulseAudioTrack*>(userdata);
+  self->operation_success_ = success;
+  LATE(pa_threaded_mainloop_signal)(self->mainloop_, 0);
+}
+
+bool PulseAudioTrack::WaitForOperation(pa_operation* operation) {
+  if (!operation) {
+    return false;
+  }
+  operation_success_ = 0;
+  while (LATE(pa_operation_get_state)(operation) == PA_OPERATION_RUNNING) {
+    LATE(pa_threaded_mainloop_wait)(mainloop_);
+  }
+  LATE(pa_operation_unref)(operation);
+  return operation_success_ != 0;
 }
 
 void PulseAudioTrack::Close() {
   if (stream_) {
     Stop();
+    LATE(pa_threaded_mainloop_lock)(mainloop_);
+    LATE(pa_stream_disconnect)(stream_);
     LATE(pa_stream_unref)(stream_);
+    LATE(pa_threaded_mainloop_unlock)(mainloop_);
     stream_ = nullptr;
   }
 
@@ -399,10 +444,31 @@ status_t PulseAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
   if (!ready_ || !ts) {
     return -EINVAL;
   }
-  // PulseAudio does not provide a reliable hardware-correlated timestamp.
-  ts->position = 0;
-  ts->nanos = 0;
-  return INVALID_OPERATION;
+  LATE(pa_threaded_mainloop_lock)(mainloop_);
+  pa_usec_t delay_us = 0;
+  int negative = 0;
+  timespec time{};
+  status_t result = INVALID_OPERATION;
+  if (LATE(pa_stream_get_latency)(stream_, &delay_us, &negative) >= 0 &&
+      clock_gettime(CLOCK_MONOTONIC, &time) == 0 && frameSize() > 0 &&
+      config_.sample_rate > 0) {
+    const int64_t written = bytes_written_ / frameSize();
+    const int64_t delay =
+        negative ? 0
+                 : static_cast<int64_t>(
+                       delay_us / 1000000 * config_.sample_rate +
+                       delay_us % 1000000 * config_.sample_rate / 1000000);
+    if (delay <= written) {
+      result = timestamp_tracker_.Observe(
+          {.framePosition = written - delay,
+           .timeNs =
+               static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
+           .quality = AudioTimestampQuality::ESTIMATED},
+          ts);
+    }
+  }
+  LATE(pa_threaded_mainloop_unlock)(mainloop_);
+  return result;
 }
 
 int64_t PulseAudioTrack::GetBufferDurationInUs() const {

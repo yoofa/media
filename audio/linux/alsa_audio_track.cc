@@ -103,23 +103,32 @@ status_t AlsaAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
     return -EINVAL;
   }
 
-  snd_pcm_sframes_t delay{};
-  snd_pcm_sframes_t avail{};
-  if (LATE(snd_pcm_delay)(handle_, &delay) < 0 ||
-      LATE(snd_pcm_avail_update)(handle_) < 0) {
-    return -EINVAL;
+  std::scoped_lock lock(position_mutex_);
+  snd_pcm_status_t* status = nullptr;
+  int error = LATE(snd_pcm_status_malloc)(&status);
+  if (error < 0) {
+    return error;
   }
-  avail = LATE(snd_pcm_avail_update)(handle_);
-
-  // frames_written_ was removed; derive played position from buffer occupancy.
-  // position = (buffer_size - delay - avail) wrapping in buffer_size units.
-  ts->position = static_cast<uint32_t>(
-      (buffer_size_ - (delay + avail)) % buffer_size_);
-
-  struct timespec tp {};
-  clock_gettime(CLOCK_MONOTONIC, &tp);
-  ts->nanos = static_cast<int64_t>(tp.tv_sec) * 1000000000LL + tp.tv_nsec;
-  return OK;
+  error = LATE(snd_pcm_status)(handle_, status);
+  if (error < 0) {
+    LATE(snd_pcm_status_free)(status);
+    return error;
+  }
+  const auto state = LATE(snd_pcm_status_get_state)(status);
+  const auto delay = LATE(snd_pcm_status_get_delay)(status);
+  snd_htimestamp_t time{};
+  LATE(snd_pcm_status_get_htstamp)(status, &time);
+  LATE(snd_pcm_status_free)(status);
+  if ((state != SND_PCM_STATE_RUNNING && state != SND_PCM_STATE_PAUSED) ||
+      delay < 0 || delay > frames_written_) {
+    return INVALID_OPERATION;
+  }
+  return timestamp_tracker_.Observe(
+      {.framePosition = frames_written_ - delay,
+       .timeNs =
+           static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
+       .quality = AudioTimestampQuality::SYSTEM},
+      ts);
 }
 
 int64_t AlsaAudioTrack::GetBufferDurationInUs() const {
@@ -141,6 +150,8 @@ status_t AlsaAudioTrack::Open(audio_config_t config,
   }
 
   config_ = config;
+  frames_written_ = 0;
+  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -272,6 +283,18 @@ status_t AlsaAudioTrack::SetSWParams() {
     return err;
   }
 
+  // The status delay and timestamp must use the same monotonic observation.
+  err = LATE(snd_pcm_sw_params_set_tstamp_mode)(handle_, params,
+                                                SND_PCM_TSTAMP_ENABLE);
+  if (err >= 0) {
+    err = LATE(snd_pcm_sw_params_set_tstamp_type)(
+        handle_, params, SND_PCM_TSTAMP_TYPE_MONOTONIC);
+  }
+  if (err < 0) {
+    LATE(snd_pcm_sw_params_free)(params);
+    return err;
+  }
+
   // Start threshold
   err = LATE(snd_pcm_sw_params_set_start_threshold)(handle_, params,
                                                     buffer_size_ / 2);
@@ -338,7 +361,14 @@ ssize_t AlsaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
     size_t remaining = frames;
     ssize_t written = 0;
     while (remaining > 0) {
-      snd_pcm_sframes_t ret = LATE(snd_pcm_writei)(handle_, data, remaining);
+      snd_pcm_sframes_t ret = 0;
+      {
+        std::scoped_lock lock(position_mutex_);
+        ret = LATE(snd_pcm_writei)(handle_, data, remaining);
+        if (ret > 0) {
+          frames_written_ += ret;
+        }
+      }
       if (ret == -EAGAIN) {
         if (!blocking) {
           break;
@@ -366,7 +396,14 @@ ssize_t AlsaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
   ssize_t written = 0;
 
   while (frames > 0) {
-    snd_pcm_sframes_t ret = LATE(snd_pcm_writei)(handle_, data, frames);
+    snd_pcm_sframes_t ret = 0;
+    {
+      std::scoped_lock lock(position_mutex_);
+      ret = LATE(snd_pcm_writei)(handle_, data, frames);
+      if (ret > 0) {
+        frames_written_ += ret;
+      }
+    }
 
     if (ret == -EAGAIN) {
       if (!blocking) {
@@ -401,6 +438,14 @@ status_t AlsaAudioTrack::Start() {
     return 0;
   }
 
+  if (LATE(snd_pcm_state)(handle_) == SND_PCM_STATE_PAUSED) {
+    int error = LATE(snd_pcm_pause)(handle_, 0);
+    if (error < 0) {
+      return error;
+    }
+    playing_ = true;
+    return OK;
+  }
   int err = LATE(snd_pcm_prepare)(handle_);
   if (err < 0) {
     AVE_LOG(LS_ERROR) << "Cannot prepare audio: " << LATE(snd_strerror)(err);
@@ -429,17 +474,16 @@ void AlsaAudioTrack::Stop() {
     return;
   }
 
-  if (!playing_) {
-    return;
-  }
-
   // Stop callback thread first
   if (callback_) {
     callback_running_.store(false);
     repeating_task_.Stop();
   }
 
+  std::scoped_lock lock(position_mutex_);
   LATE(snd_pcm_drop)(handle_);
+  frames_written_ = 0;
+  timestamp_tracker_.Reset();
   playing_ = false;
 }
 
@@ -447,16 +491,20 @@ void AlsaAudioTrack::Pause() {
   if (!ready_ || !playing_) {
     return;
   }
-  LATE(snd_pcm_pause)(handle_, 1);
-  playing_ = false;
+  if (LATE(snd_pcm_pause)(handle_, 1) >= 0) {
+    playing_ = false;
+  }
 }
 
 void AlsaAudioTrack::Flush() {
   if (!ready_) {
     return;
   }
+  std::scoped_lock lock(position_mutex_);
   LATE(snd_pcm_drop)(handle_);
   LATE(snd_pcm_prepare)(handle_);
+  frames_written_ = 0;
+  timestamp_tracker_.Reset();
 }
 
 void AlsaAudioTrack::Close() {
@@ -502,8 +550,14 @@ uint64_t AlsaAudioTrack::CallbackThreadFunc() {
     const uint8_t* data = callback_buffer_.get();
 
     while (frames_to_write > 0 && callback_running_.load()) {
-      snd_pcm_sframes_t ret =
-          LATE(snd_pcm_writei)(handle_, data, frames_to_write);
+      snd_pcm_sframes_t ret = 0;
+      {
+        std::scoped_lock lock(position_mutex_);
+        ret = LATE(snd_pcm_writei)(handle_, data, frames_to_write);
+        if (ret > 0) {
+          frames_written_ += ret;
+        }
+      }
 
       if (ret == -EAGAIN) {
         LATE(snd_pcm_wait)(handle_, 10);

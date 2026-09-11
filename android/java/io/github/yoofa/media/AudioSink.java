@@ -126,8 +126,10 @@ public interface AudioSink {
      *
      * @param framePosition long[1] output: frame position played since open.
      * @param nanoTime      long[1] output: CLOCK_MONOTONIC nanoseconds for that position.
-     * @return true if a valid timestamp was obtained, false otherwise.
+     * @return quality: 0 unavailable, 1 estimated, 2 system, 3 hardware.
+     *         Position is in PCM frames, with a new epoch after open, stop or flush.
+     *         Legacy 32-bit positions are extended by the native track.
      */
     @CalledByNative
-    boolean getTimestamp(long[] framePosition, long[] nanoTime);
+    int getTimestamp(long[] framePosition, long[] nanoTime);
 }

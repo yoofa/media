@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <thread>
+#include <utility>
 
 #include "base/android/jni/jvm.h"
 #include "base/logging.h"
@@ -122,7 +123,7 @@ float JavaAudioTrack::msecsPerFrame() const {
 }
 
 status_t JavaAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
-  if (!j_audio_sink_.obj() || !ts) {
+  if (!opened_ || !j_audio_sink_.obj() || !ts) {
     return -EINVAL;
   }
   JNIEnv* env = AttachCurrentThreadIfNeeded();
@@ -135,19 +136,22 @@ status_t JavaAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
     return -ENOMEM;
   }
 
-  jboolean ok =
+  jint quality =
       Java_AudioSink_getTimestamp(env, j_audio_sink_, j_frame_pos, j_nano_time);
 
-  if (ok) {
+  if (quality >= 1 && quality <= 3) {
     jlong frame_pos = 0;
     jlong nano_time = 0;
     env->GetLongArrayRegion(j_frame_pos.obj(), 0, 1, &frame_pos);
     env->GetLongArrayRegion(j_nano_time.obj(), 0, 1, &nano_time);
-    ts->position = static_cast<uint32_t>(frame_pos);
-    ts->nanos = static_cast<int64_t>(nano_time);
+    return timestamp_tracker_.Observe(
+        {.framePosition = frame_pos,
+         .timeNs = nano_time,
+         .quality = static_cast<AudioTimestampQuality>(quality)},
+        ts, std::cmp_less_equal(frame_pos, UINT32_MAX));
   }
 
-  return ok ? OK : INVALID_OPERATION;
+  return INVALID_OPERATION;
 }
 
 int64_t JavaAudioTrack::GetBufferDurationInUs() const {
@@ -190,6 +194,7 @@ status_t JavaAudioTrack::Open(audio_config_t config,
   }
 
   opened_ = true;
+  timestamp_tracker_.Reset();
   return 0;
 }
 
@@ -278,6 +283,7 @@ void JavaAudioTrack::Stop() {
   }
   JNIEnv* env = AttachCurrentThreadIfNeeded();
   Java_AudioSink_stop(env, j_audio_sink_);
+  timestamp_tracker_.Reset();
 }
 
 void JavaAudioTrack::Flush() {
@@ -286,6 +292,7 @@ void JavaAudioTrack::Flush() {
   }
   JNIEnv* env = AttachCurrentThreadIfNeeded();
   Java_AudioSink_flush(env, j_audio_sink_);
+  timestamp_tracker_.Reset();
 }
 
 void JavaAudioTrack::Pause() {

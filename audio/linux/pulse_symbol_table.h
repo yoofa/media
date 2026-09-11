@@ -45,10 +45,13 @@ namespace linux_audio {
   X(pa_stream_connect_playback)            \
   X(pa_stream_connect_record)              \
   X(pa_stream_disconnect)                  \
+  X(pa_stream_cork)                        \
+  X(pa_stream_flush)                       \
   X(pa_stream_drop)                        \
   X(pa_stream_get_device_index)            \
   X(pa_stream_get_index)                   \
   X(pa_stream_get_latency)                 \
+  X(pa_stream_update_timing_info)          \
   X(pa_stream_get_sample_spec)             \
   X(pa_stream_get_state)                   \
   X(pa_stream_new)                         \

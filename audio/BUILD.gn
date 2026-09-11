@@ -9,10 +9,14 @@ ave_library("audio") {
 
 # audio base
 ave_source_set("audio_base") {
-  sources = [ "audio.h" ]
-  deps = [
+  sources = [
+    "audio.h",
+    "audio_timestamp_tracker.h",
+  ]
+  public_deps = [
     ":audio_channel_layout",
     ":audio_format",
+    "//base:utils",
   ]
 }
 
@@ -36,7 +40,7 @@ ave_library("audio_device_base") {
     "audio_record.h",
     "audio_track.h",
   ]
-  deps = [ ":audio_base" ]
+  public_deps = [ ":audio_base" ]
 }
 
 # audio device

@@ -14,11 +14,13 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 
 #include "base/task_util/repeating_task.h"
 #include "base/task_util/task_runner.h"
 #include "base/types.h"
 #include "media/audio/audio.h"
+#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 #include "media/audio/linux/alsa_audio_device.h"
 #include "media/audio/linux/alsa_symbol_table.h"
@@ -67,6 +69,9 @@ class AlsaAudioTrack : public AudioTrack {
 
   bool ready_;
   bool playing_;
+  mutable std::mutex position_mutex_;
+  int64_t frames_written_ = 0;
+  mutable AudioTimestampTracker timestamp_tracker_;
 
   snd_pcm_uframes_t period_size_;
   snd_pcm_uframes_t buffer_size_;

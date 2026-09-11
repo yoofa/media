@@ -33,6 +33,14 @@ namespace linux_audio {
   X(snd_pcm_resume)                            \
   X(snd_pcm_reset)                             \
   X(snd_pcm_state)                             \
+  X(snd_pcm_status)                            \
+  X(snd_pcm_status_malloc)                     \
+  X(snd_pcm_status_free)                       \
+  X(snd_pcm_status_get_state)                  \
+  X(snd_pcm_status_get_delay)                  \
+  X(snd_pcm_status_get_htstamp)                \
+  X(snd_pcm_sw_params_set_tstamp_mode)         \
+  X(snd_pcm_sw_params_set_tstamp_type)         \
   X(snd_pcm_set_params)                        \
   X(snd_pcm_get_params)                        \
   X(snd_pcm_start)                             \
