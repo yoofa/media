@@ -42,7 +42,8 @@ class Looper : public std::enable_shared_from_this<Looper> {
 
   int32_t start(int32_t priority = static_cast<int32_t>(0));
   int32_t stop();
-  void post(const std::shared_ptr<Message>& message, int64_t delay_us);
+  bool isCurrentThread() const;
+  status_t post(const std::shared_ptr<Message>& message, int64_t delay_us);
 
   static int64_t getNowUs() {
     auto systemClock = std::chrono::system_clock::now();
@@ -56,16 +57,22 @@ class Looper : public std::enable_shared_from_this<Looper> {
 
   struct Event {
     int64_t when_us_;
+    uint64_t sequence_;
     std::shared_ptr<Message> message_;
   };
 
   struct EventOrder {
     bool operator()(const std::unique_ptr<Event>& first,
                     const std::unique_ptr<Event>& second) const {
-      return first->when_us_ > second->when_us_;
+      if (first->when_us_ != second->when_us_) {
+        return first->when_us_ > second->when_us_;
+      }
+      return first->sequence_ > second->sequence_;
     }
   };
 
+  static thread_local const Looper* current_;
+  uint64_t next_sequence_ = 0;
   std::string name_;
   int32_t priority_;
   std::unique_ptr<std::thread> thread_;

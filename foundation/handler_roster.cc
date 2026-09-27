@@ -32,6 +32,7 @@ Looper::handler_id HandlerRoster::registerHandler(
   info.handler_ = handler;
   auto handler_id = static_cast<Looper::handler_id>(
       static_cast<int32_t>(next_handler_id_) + 1);
+  next_handler_id_ = handler_id;
   handlers_.emplace(handler_id, info);
 
   handler->setId(handler_id, looper);

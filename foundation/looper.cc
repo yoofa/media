@@ -22,6 +22,7 @@ namespace ave {
 namespace media {
 
 HandlerRoster gRoster;
+thread_local const Looper* Looper::current_ = nullptr;
 
 Looper::Looper()
     : priority_(static_cast<int32_t>(0)),
@@ -59,6 +60,10 @@ int32_t Looper::start(int32_t priority AVE_MAYBE_UNUSED) {
   return static_cast<int32_t>(0);
 }
 
+bool Looper::isCurrentThread() const {
+  return current_ == this;
+}
+
 int32_t Looper::stop() {
   // Detect if the caller is the looper thread itself (self-join would
   // deadlock).
@@ -87,10 +92,11 @@ int32_t Looper::stop() {
   return static_cast<int32_t>(0);
 }
 
-void Looper::post(const std::shared_ptr<Message>& message, int64_t delay_us) {
+status_t Looper::post(const std::shared_ptr<Message>& message,
+                      int64_t delay_us) {
   std::scoped_lock guard(mutex_);
   if (stopped_) {
-    return;
+    return INVALID_OPERATION;
   }
   int64_t whenUs = 0;
   if (delay_us > 0) {
@@ -104,9 +110,11 @@ void Looper::post(const std::shared_ptr<Message>& message, int64_t delay_us) {
 
   std::unique_ptr<Event> event = std::make_unique<Event>();
   event->when_us_ = whenUs;
+  event->sequence_ = next_sequence_++;
   event->message_ = std::move(message);
   event_queue_.push(std::move(event));
   condition_.notify_all();
+  return OK;
 }
 
 void Looper::loop() {
@@ -114,6 +122,7 @@ void Looper::loop() {
   // the loop is running, even if all external shared_ptr owners (e.g. player_
   // in AvPlayer) release their references during message delivery.
   auto self = shared_from_this();
+  current_ = this;
   start_latch_.CountDown();
   while (keepRunning()) {
     std::shared_ptr<Message> message;
@@ -121,14 +130,17 @@ void Looper::loop() {
       std::unique_lock<std::mutex> l(mutex_);
 
       if (event_queue_.empty()) {
-        condition_.wait(l);
-        continue;
+        condition_.wait(l,
+                        [this] { return !looping_ || !event_queue_.empty(); });
+        if (event_queue_.empty()) {
+          break;
+        }
       }
 
       const auto& event = event_queue_.top();
       int64_t nowUs = getNowUs();
 
-      if (event->when_us_ > nowUs) {
+      if (looping_ && event->when_us_ > nowUs) {
         int64_t delay_us = event->when_us_ - nowUs;
         if (delay_us > std::numeric_limits<int64_t>::max()) {
           delay_us = std::numeric_limits<int64_t>::max();
@@ -144,6 +156,7 @@ void Looper::loop() {
     message->deliver();
     message.reset();
   }
+  current_ = nullptr;
 }
 
 bool Looper::keepRunning() {

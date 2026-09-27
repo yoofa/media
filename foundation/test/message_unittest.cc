@@ -6,10 +6,13 @@
  */
 
 #include "../message.h"
+#include "../handler.h"
+#include "base/count_down_latch.h"
 
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+#include <vector>
 
 namespace ave {
 namespace media {
@@ -279,6 +282,95 @@ TEST_F(MessageTest, Clear) {
 
   EXPECT_FALSE(message_->contains("value1"));
   EXPECT_FALSE(message_->contains("value2"));
+}
+
+TEST_F(MessageTest, DuplicatePreservesSessionAndPayloadIndependently) {
+  message_->setInt64("session", 123);
+  message_->setInt64("operation", 456);
+  message_->setString("url", "test://source");
+  auto copy = message_->dup();
+  message_->setInt64("session", 789);
+  int64_t value = 0;
+  ASSERT_TRUE(copy->findInt64("session", &value));
+  EXPECT_EQ(value, 123);
+  ASSERT_TRUE(copy->findInt64("operation", &value));
+  EXPECT_EQ(value, 456);
+  std::string url;
+  ASSERT_TRUE(copy->findString("url", url));
+  EXPECT_EQ(url, "test://source");
+}
+
+namespace {
+class OrderedHandler : public Handler {
+ public:
+  base::CountDownLatch entered{1}, proceed{1};
+  std::vector<int32_t> received;
+  void onMessageReceived(const std::shared_ptr<Message>& msg) override {
+    if (msg->what() == 1) {
+      entered.CountDown();
+      proceed.Wait();
+    }
+    if (msg->what() == 2) {
+      int32_t index = 0;
+      msg->findInt32("index", &index);
+      received.push_back(index);
+    }
+    std::shared_ptr<ReplyToken> token;
+    if (msg->senderAwaitsResponse(token)) {
+      std::make_shared<Message>()->postReply(token);
+    }
+  }
+};
+}  // namespace
+
+TEST(LooperLifecycleTest, RegistrationIdsAreUniqueAndIndependent) {
+  auto looper = std::make_shared<Looper>();
+  auto first = std::make_shared<OrderedHandler>();
+  auto second = std::make_shared<OrderedHandler>();
+  const auto first_id = looper->registerHandler(first);
+  const auto second_id = looper->registerHandler(second);
+  EXPECT_NE(first_id, second_id);
+  looper->unregisterHandler(first_id);
+  EXPECT_EQ(first->id(), 0);
+  EXPECT_EQ(second->id(), second_id);
+  looper->unregisterHandler(second_id);
+}
+
+TEST(LooperLifecycleTest, ImmediateMessagesPreserveSubmissionOrder) {
+  auto looper = std::make_shared<Looper>();
+  auto handler = std::make_shared<OrderedHandler>();
+  looper->registerHandler(handler);
+  looper->start();
+  std::make_shared<Message>(1, handler)->post();
+  handler->entered.Wait();
+  for (int32_t i = 0; i < 10000; ++i) {
+    auto msg = std::make_shared<Message>(2, handler);
+    msg->setInt32("index", i);
+    msg->post();
+  }
+  handler->proceed.CountDown();
+  std::shared_ptr<Message> response;
+  EXPECT_EQ(
+      std::make_shared<Message>(3, handler)->postAndWaitResponse(response), OK);
+  looper->stop();
+  looper->unregisterHandler(handler->id());
+  ASSERT_EQ(handler->received.size(), 10000U);
+  for (int32_t i = 0; i < 10000; ++i) {
+    EXPECT_EQ(handler->received[i], i);
+  }
+}
+
+TEST(LooperLifecycleTest, PostingToStoppedLooperReturnsError) {
+  auto looper = std::make_shared<Looper>();
+  auto handler = std::make_shared<OrderedHandler>();
+  looper->registerHandler(handler);
+  looper->start();
+  auto msg = std::make_shared<Message>(3, handler);
+  looper->stop();
+  EXPECT_EQ(msg->post(), INVALID_OPERATION);
+  std::shared_ptr<Message> response;
+  EXPECT_EQ(msg->postAndWaitResponse(response), INVALID_OPERATION);
+  looper->unregisterHandler(handler->id());
 }
 
 }  // namespace media

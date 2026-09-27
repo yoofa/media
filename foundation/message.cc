@@ -63,15 +63,15 @@ void Message::setHandler(const std::shared_ptr<Handler>& handler) {
 status_t Message::post(int64_t delay_us) {
   auto looper = looper_.lock();
   if (looper != nullptr) {
-    looper->post(shared_from_this(), delay_us);
+    return looper->post(shared_from_this(), delay_us);
   }
-  return 0;
+  return INVALID_OPERATION;
 }
 
 status_t Message::postAndWaitResponse(std::shared_ptr<Message>& response) {
   std::shared_ptr<Looper> looper = looper_.lock();
-  if (looper == nullptr) {
-    return -1;
+  if (looper == nullptr || looper->isCurrentThread()) {
+    return INVALID_OPERATION;
   }
 
   std::shared_ptr<ReplyToken> replyToken = looper->createReplyToken();
@@ -80,7 +80,10 @@ status_t Message::postAndWaitResponse(std::shared_ptr<Message>& response) {
   }
 
   setReplyToken("replyID", replyToken);
-  looper->post(shared_from_this(), 0);
+  const status_t err = looper->post(shared_from_this(), 0);
+  if (err != OK) {
+    return err;
+  }
   return looper->awaitResponse(replyToken, response);
 }
 
@@ -206,9 +209,14 @@ bool Message::findBuffer(const char* name,
 }
 
 std::shared_ptr<Message> Message::dup() const {
-  std::shared_ptr<Message> message =
-      std::make_shared<Message>(what_, handler_.lock());
-
+  std::shared_ptr<Message> message = std::make_shared<Message>();
+  message->what_ = what_;
+  message->handler_id_ = handler_id_;
+  message->handler_ = handler_;
+  message->looper_ = looper_;
+  message->objects_ = objects_;
+  // A duplicate is a new asynchronous message, not a second response owner.
+  message->objects_.erase("replyID");
   return message;
 }
 

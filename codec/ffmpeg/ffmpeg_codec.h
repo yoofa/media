@@ -35,6 +35,7 @@ class FFmpegCodec : public SimpleCodec {
   void ProcessOutput() REQUIRES(task_runner_) override;
 
  private:
+  bool output_eos_sent_ GUARDED_BY(task_runner_) = false;
   const AVCodec* codec_;
   AVCodecContext* codec_ctx_ GUARDED_BY(task_runner_);
   std::queue<int64_t> pts_queue_ GUARDED_BY(lock_);  // input PTS fifo (us)

@@ -36,6 +36,7 @@ FFmpegCodec::~FFmpegCodec() {
 }
 
 status_t FFmpegCodec::OnConfigure(const std::shared_ptr<CodecConfig>& config) {
+  output_eos_sent_ = false;
   AVE_LOG(LS_INFO) << "FFmpegCodec::OnConfigure: allocating codec context";
   codec_ctx_ = avcodec_alloc_context3(codec_);
   if (!codec_ctx_) {
@@ -88,6 +89,7 @@ status_t FFmpegCodec::OnStop() {
 }
 
 status_t FFmpegCodec::OnReset() {
+  output_eos_sent_ = false;
   if (codec_ctx_) {
     avcodec_flush_buffers(codec_ctx_);
   }
@@ -95,6 +97,7 @@ status_t FFmpegCodec::OnReset() {
 }
 
 status_t FFmpegCodec::OnFlush() {
+  output_eos_sent_ = false;
   if (codec_ctx_) {
     avcodec_flush_buffers(codec_ctx_);
   }
@@ -296,157 +299,169 @@ void FFmpegCodec::ProcessOutput() {
       }
 
       if (ret == AVERROR_EOF) {
-        AVE_LOG(LS_INFO) << "Decoder reached EOF";
         av_frame_free(&frame);
-        return;
-      }
+        if (output_eos_sent_) {
+          return;
+        }
+        output_eos_sent_ = true;
+        auto& buffer = output_buffers_[index].buffer;
+        buffer->SetRange(0, 0);
+        buffer->format() = MediaMeta::CreatePtr(
+            codec_ctx_->codec_type == AVMEDIA_TYPE_AUDIO ? MediaType::AUDIO
+                                                         : MediaType::VIDEO,
+            MediaMeta::FormatType::kSample);
+        buffer->format()->SetEos(true);
+        pushed_index = PushOutputBuffer(index);
+      } else {
+        if (ret < 0) {
+          AVE_LOG(LS_ERROR) << "Decoder error: " << ret;
+          av_frame_free(&frame);
+          NotifyError(UNKNOWN_ERROR);
+          return;
+        }
 
-      if (ret < 0) {
-        AVE_LOG(LS_ERROR) << "Decoder error: " << ret;
-        av_frame_free(&frame);
-        NotifyError(UNKNOWN_ERROR);
-        return;
-      }
+        AVE_LOG(LS_VERBOSE) << "Decoder produced output frame";
 
-      AVE_LOG(LS_VERBOSE) << "Decoder produced output frame";
+        auto& buffer = output_buffers_[index].buffer;
 
-      auto& buffer = output_buffers_[index].buffer;
+        // Pop the PTS associated with this output frame
+        int64_t pts_us = AV_NOPTS_VALUE;
+        if (!pts_queue_.empty()) {
+          pts_us = pts_queue_.front();
+          pts_queue_.pop();
+        }
 
-      // Pop the PTS associated with this output frame
-      int64_t pts_us = AV_NOPTS_VALUE;
-      if (!pts_queue_.empty()) {
-        pts_us = pts_queue_.front();
-        pts_queue_.pop();
-      }
+        if (codec_ctx_->codec_type == AVMEDIA_TYPE_AUDIO) {
+          int data_size = av_samples_get_buffer_size(
+              nullptr, frame->ch_layout.nb_channels, frame->nb_samples,
+              static_cast<AVSampleFormat>(frame->format), 1);
 
-      if (codec_ctx_->codec_type == AVMEDIA_TYPE_AUDIO) {
-        int data_size = av_samples_get_buffer_size(
-            nullptr, frame->ch_layout.nb_channels, frame->nb_samples,
-            static_cast<AVSampleFormat>(frame->format), 1);
+          if (data_size > 0) {
+            buffer->EnsureCapacity(data_size, false);
 
-        if (data_size > 0) {
-          buffer->EnsureCapacity(data_size, false);
-
-          // Set format on output buffer
-          auto meta = MediaMeta::CreatePtr(MediaType::AUDIO,
-                                           MediaMeta::FormatType::kSample);
-          meta->SetSampleRate(frame->sample_rate);
-          int channels = frame->ch_layout.nb_channels;
-          meta->SetChannelLayout(GuessChannelLayout(channels));
-          meta->SetSamplesPerChannel(frame->nb_samples);
-          meta->SetBitsPerSample(static_cast<int16_t>(
-              av_get_bytes_per_sample(
-                  static_cast<AVSampleFormat>(frame->format)) *
-              8));
-          if (av_sample_fmt_is_planar(
-                  static_cast<AVSampleFormat>(frame->format))) {
-            if (frame->format == AV_SAMPLE_FMT_FLTP) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_F32LE);
-            } else if (frame->format == AV_SAMPLE_FMT_S16P) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S16LE);
-            } else if (frame->format == AV_SAMPLE_FMT_S32P) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S32LE);
-            }
-          } else {
-            if (frame->format == AV_SAMPLE_FMT_FLT) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_F32LE);
-            } else if (frame->format == AV_SAMPLE_FMT_S16) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S16LE);
-            } else if (frame->format == AV_SAMPLE_FMT_S32) {
-              meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S32LE);
-            }
-          }
-          if (pts_us != AV_NOPTS_VALUE) {
-            meta->SetPts(base::Timestamp::Micros(pts_us));
-          }
-          buffer->format() = meta;
-
-          if (av_sample_fmt_is_planar(
-                  static_cast<AVSampleFormat>(frame->format))) {
-            int samples = frame->nb_samples;
-            int bytes_per_sample = av_get_bytes_per_sample(
-                static_cast<AVSampleFormat>(frame->format));
-
-            uint8_t* dst = buffer->data();
-            for (int sample = 0; sample < samples; sample++) {
-              for (int ch = 0; ch < channels; ch++) {
-                std::memcpy(dst, frame->data[ch] + sample * bytes_per_sample,
-                            bytes_per_sample);
-                dst += bytes_per_sample;
+            // Set format on output buffer
+            auto meta = MediaMeta::CreatePtr(MediaType::AUDIO,
+                                             MediaMeta::FormatType::kSample);
+            meta->SetSampleRate(frame->sample_rate);
+            int channels = frame->ch_layout.nb_channels;
+            meta->SetChannelLayout(GuessChannelLayout(channels));
+            meta->SetSamplesPerChannel(frame->nb_samples);
+            meta->SetBitsPerSample(static_cast<int16_t>(
+                av_get_bytes_per_sample(
+                    static_cast<AVSampleFormat>(frame->format)) *
+                8));
+            if (av_sample_fmt_is_planar(
+                    static_cast<AVSampleFormat>(frame->format))) {
+              if (frame->format == AV_SAMPLE_FMT_FLTP) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_F32LE);
+              } else if (frame->format == AV_SAMPLE_FMT_S16P) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S16LE);
+              } else if (frame->format == AV_SAMPLE_FMT_S32P) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S32LE);
+              }
+            } else {
+              if (frame->format == AV_SAMPLE_FMT_FLT) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_F32LE);
+              } else if (frame->format == AV_SAMPLE_FMT_S16) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S16LE);
+              } else if (frame->format == AV_SAMPLE_FMT_S32) {
+                meta->SetCodec(CodecId::AVE_CODEC_ID_PCM_S32LE);
               }
             }
-            buffer->SetRange(0, data_size);
-          } else {
-            std::memcpy(buffer->data(), frame->data[0], data_size);
-            buffer->SetRange(0, data_size);
-          }
-        }
-      } else if (codec_ctx_->codec_type == AVMEDIA_TYPE_VIDEO) {
-        AVPixelFormat src_fmt = static_cast<AVPixelFormat>(frame->format);
+            if (pts_us != AV_NOPTS_VALUE) {
+              meta->SetPts(base::Timestamp::Micros(pts_us));
+            }
+            buffer->format() = meta;
 
-        // Check if source needs conversion to yuv420p (e.g. 10/12-bit HEVC HDR)
-        bool is_yuv420_hbd = (src_fmt == AV_PIX_FMT_YUV420P10LE ||
-                              src_fmt == AV_PIX_FMT_YUV420P10BE ||
-                              src_fmt == AV_PIX_FMT_YUV420P12LE ||
-                              src_fmt == AV_PIX_FMT_YUV420P12BE);
-        bool is_yuvj420 = (src_fmt == AV_PIX_FMT_YUVJ420P);
-        AVPixelFormat dst_fmt =
-            (is_yuv420_hbd || is_yuvj420) ? AV_PIX_FMT_YUV420P : src_fmt;
+            if (av_sample_fmt_is_planar(
+                    static_cast<AVSampleFormat>(frame->format))) {
+              int samples = frame->nb_samples;
+              int bytes_per_sample = av_get_bytes_per_sample(
+                  static_cast<AVSampleFormat>(frame->format));
 
-        int data_size =
-            av_image_get_buffer_size(dst_fmt, frame->width, frame->height, 1);
-
-        if (data_size > 0) {
-          buffer->EnsureCapacity(data_size, false);
-
-          if (is_yuv420_hbd) {
-            // Manually convert high-bit-depth YUV420 to 8-bit YUV420P.
-            // Each sample is stored as uint16_t; right-shift 2 (10-bit) or 4
-            // (12-bit) to produce uint8_t.
-            const int shift = (src_fmt == AV_PIX_FMT_YUV420P12LE ||
-                               src_fmt == AV_PIX_FMT_YUV420P12BE)
-                                  ? 4
-                                  : 2;
-            uint8_t* dst = buffer->data();
-            for (int p = 0; p < 3; ++p) {
-              int plane_w = (p == 0) ? frame->width : (frame->width + 1) / 2;
-              int plane_h = (p == 0) ? frame->height : (frame->height + 1) / 2;
-              const uint16_t* src16 =
-                  reinterpret_cast<const uint16_t*>(frame->data[p]);
-              int src_stride16 = frame->linesize[p] / 2;
-              for (int y = 0; y < plane_h; ++y) {
-                for (int x = 0; x < plane_w; ++x) {
-                  *dst++ = static_cast<uint8_t>(src16[y * src_stride16 + x] >>
-                                                shift);
+              uint8_t* dst = buffer->data();
+              for (int sample = 0; sample < samples; sample++) {
+                for (int ch = 0; ch < channels; ch++) {
+                  std::memcpy(dst, frame->data[ch] + sample * bytes_per_sample,
+                              bytes_per_sample);
+                  dst += bytes_per_sample;
                 }
               }
+              buffer->SetRange(0, data_size);
+            } else {
+              std::memcpy(buffer->data(), frame->data[0], data_size);
+              buffer->SetRange(0, data_size);
             }
-            buffer->SetRange(0, data_size);
-          } else {
-            // Direct copy for yuv420p / yuvj420p
-            av_image_copy_to_buffer(buffer->data(), data_size,
-                                    const_cast<const uint8_t**>(frame->data),
-                                    frame->linesize, dst_fmt, frame->width,
-                                    frame->height, 1);
-            buffer->SetRange(0, data_size);
           }
+        } else if (codec_ctx_->codec_type == AVMEDIA_TYPE_VIDEO) {
+          AVPixelFormat src_fmt = static_cast<AVPixelFormat>(frame->format);
 
-          // Set video format metadata
-          auto meta = MediaMeta::CreatePtr(MediaType::VIDEO,
-                                           MediaMeta::FormatType::kSample);
-          meta->SetWidth(frame->width);
-          meta->SetHeight(frame->height);
-          meta->SetStride(frame->width);
-          meta->SetPixelFormat(PixelFormat::AVE_PIX_FMT_YUV420P);
-          if (pts_us != AV_NOPTS_VALUE) {
-            meta->SetPts(base::Timestamp::Micros(pts_us));
+          // Check if source needs conversion to yuv420p (e.g. 10/12-bit HEVC
+          // HDR)
+          bool is_yuv420_hbd = (src_fmt == AV_PIX_FMT_YUV420P10LE ||
+                                src_fmt == AV_PIX_FMT_YUV420P10BE ||
+                                src_fmt == AV_PIX_FMT_YUV420P12LE ||
+                                src_fmt == AV_PIX_FMT_YUV420P12BE);
+          bool is_yuvj420 = (src_fmt == AV_PIX_FMT_YUVJ420P);
+          AVPixelFormat dst_fmt =
+              (is_yuv420_hbd || is_yuvj420) ? AV_PIX_FMT_YUV420P : src_fmt;
+
+          int data_size =
+              av_image_get_buffer_size(dst_fmt, frame->width, frame->height, 1);
+
+          if (data_size > 0) {
+            buffer->EnsureCapacity(data_size, false);
+
+            if (is_yuv420_hbd) {
+              // Manually convert high-bit-depth YUV420 to 8-bit YUV420P.
+              // Each sample is stored as uint16_t; right-shift 2 (10-bit) or 4
+              // (12-bit) to produce uint8_t.
+              const int shift = (src_fmt == AV_PIX_FMT_YUV420P12LE ||
+                                 src_fmt == AV_PIX_FMT_YUV420P12BE)
+                                    ? 4
+                                    : 2;
+              uint8_t* dst = buffer->data();
+              for (int p = 0; p < 3; ++p) {
+                int plane_w = (p == 0) ? frame->width : (frame->width + 1) / 2;
+                int plane_h =
+                    (p == 0) ? frame->height : (frame->height + 1) / 2;
+                const uint16_t* src16 =
+                    reinterpret_cast<const uint16_t*>(frame->data[p]);
+                int src_stride16 = frame->linesize[p] / 2;
+                for (int y = 0; y < plane_h; ++y) {
+                  for (int x = 0; x < plane_w; ++x) {
+                    *dst++ = static_cast<uint8_t>(src16[y * src_stride16 + x] >>
+                                                  shift);
+                  }
+                }
+              }
+              buffer->SetRange(0, data_size);
+            } else {
+              // Direct copy for yuv420p / yuvj420p
+              av_image_copy_to_buffer(buffer->data(), data_size,
+                                      const_cast<const uint8_t**>(frame->data),
+                                      frame->linesize, dst_fmt, frame->width,
+                                      frame->height, 1);
+              buffer->SetRange(0, data_size);
+            }
+
+            // Set video format metadata
+            auto meta = MediaMeta::CreatePtr(MediaType::VIDEO,
+                                             MediaMeta::FormatType::kSample);
+            meta->SetWidth(frame->width);
+            meta->SetHeight(frame->height);
+            meta->SetStride(frame->width);
+            meta->SetPixelFormat(PixelFormat::AVE_PIX_FMT_YUV420P);
+            if (pts_us != AV_NOPTS_VALUE) {
+              meta->SetPts(base::Timestamp::Micros(pts_us));
+            }
+            buffer->format() = meta;
           }
-          buffer->format() = meta;
         }
-      }
 
-      av_frame_free(&frame);
-      pushed_index = PushOutputBuffer(index);
+        av_frame_free(&frame);
+        pushed_index = PushOutputBuffer(index);
+      }
     }
   }
 
