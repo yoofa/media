@@ -46,8 +46,7 @@ using audio_config_t = struct AudioConfig {
 enum class AudioTimestampQuality {
   UNKNOWN,    // No valid observation.
   ESTIMATED,  // Playback head or queue/latency based estimate.
-  SYSTEM,     // Correlated position and time reported by the audio system.
-  HARDWARE,   // Position and time reported at hardware presentation.
+  PRECISE,    // A reliable position/time pair reported by the audio backend.
 };
 
 struct AudioTimestamp {

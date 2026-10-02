@@ -131,15 +131,15 @@ status_t AAudioAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
   if (result != AAUDIO_OK) {
     return -EINVAL;
   }
-  const status_t status = timestamp_tracker_.Observe(
-      {.framePosition = hardware_frames - epoch_frame_offset_,
-       .timeNs = hardware_time_ns,
-       .quality = AudioTimestampQuality::HARDWARE},
-      ts);
-  if (status == OK) {
-    last_epoch_position_ = ts->framePosition;
+  const int64_t position = hardware_frames - epoch_frame_offset_;
+  if (position < 0 || hardware_time_ns <= 0) {
+    return INVALID_OPERATION;
   }
-  return status;
+  *ts = {.framePosition = position,
+         .timeNs = hardware_time_ns,
+         .quality = AudioTimestampQuality::PRECISE};
+  last_epoch_position_ = position;
+  return OK;
 }
 
 int64_t AAudioAudioTrack::GetBufferDurationInUs() const {
@@ -185,7 +185,6 @@ status_t AAudioAudioTrack::Open(audio_config_t config,
   epoch_frame_offset_ = 0;
   epoch_valid_ = true;
   last_epoch_position_ = 0;
-  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
   shutting_down_ = false;
@@ -290,7 +289,6 @@ void AAudioAudioTrack::Stop() {
   if (epoch_valid_) {
     epoch_frame_offset_ = AAudioStream_getFramesWritten(stream_);
     last_epoch_position_ = 0;
-    timestamp_tracker_.Reset();
   }
 }
 
@@ -313,7 +311,6 @@ void AAudioAudioTrack::Flush() {
   if (epoch_valid_) {
     epoch_frame_offset_ = AAudioStream_getFramesWritten(stream_);
     last_epoch_position_ = 0;
-    timestamp_tracker_.Reset();
     if (restart) {
       StartLocked();
     }

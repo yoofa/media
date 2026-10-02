@@ -181,7 +181,6 @@ status_t PulseAudioTrack::Open(audio_config_t config,
 
   config_ = config;
   bytes_written_ = 0;
-  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -336,7 +335,6 @@ void PulseAudioTrack::Flush() {
   if (WaitForOperation(
           LATE(pa_stream_flush)(stream_, OperationCallback, this))) {
     bytes_written_ = 0;
-    timestamp_tracker_.Reset();
     WaitForOperation(
         LATE(pa_stream_update_timing_info)(stream_, OperationCallback, this));
   }
@@ -459,12 +457,11 @@ status_t PulseAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
                        delay_us / 1000000 * config_.sample_rate +
                        delay_us % 1000000 * config_.sample_rate / 1000000);
     if (delay <= written) {
-      result = timestamp_tracker_.Observe(
-          {.framePosition = written - delay,
-           .timeNs =
-               static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
-           .quality = AudioTimestampQuality::ESTIMATED},
-          ts);
+      *ts = {.framePosition = written - delay,
+             .timeNs = static_cast<int64_t>(time.tv_sec) * 1000000000LL +
+                       time.tv_nsec,
+             .quality = AudioTimestampQuality::ESTIMATED};
+      result = OK;
     }
   }
   LATE(pa_threaded_mainloop_unlock)(mainloop_);

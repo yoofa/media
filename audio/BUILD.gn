@@ -3,8 +3,8 @@ import("//base/build/ave.gni")
 ave_library("audio") {
   deps = [
     ":audio_base",
-    ":audio_device",
     ":audio_decoder_stream",
+    ":audio_device",
     ":audio_encoder_stream",
     ":pcm_ring_buffer",
   ]
@@ -77,7 +77,7 @@ if (!is_android) {
 ave_source_set("audio_base") {
   sources = [
     "audio.h",
-    "audio_timestamp_tracker.h",
+    "playback_position_unwrapper.h",
   ]
   public_deps = [
     ":audio_channel_layout",

@@ -15,7 +15,6 @@
 #include <mutex>
 #include <thread>
 
-#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 
 namespace ave {
@@ -74,7 +73,6 @@ class AAudioAudioTrack : public AudioTrack {
   int64_t epoch_frame_offset_ = 0;
   bool epoch_valid_ = true;
   mutable int64_t last_epoch_position_ = 0;
-  mutable AudioTimestampTracker timestamp_tracker_;
   std::atomic_bool started_ = false;
   std::atomic_bool shutting_down_ = false;
   std::atomic_bool restart_pending_ = false;

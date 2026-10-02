@@ -33,7 +33,7 @@ public class DefaultAudioSink implements AudioSink {
     private static final int TIMESTAMP_STATE_NO_TIMESTAMP = 3;
     private static final int TIMESTAMP_STATE_ERROR = 4;
     private static final long FAST_TIMESTAMP_SAMPLE_INTERVAL_US = 10_000;
-    private static final long SLOW_TIMESTAMP_SAMPLE_INTERVAL_US = 10_000_000;
+    private static final long SLOW_TIMESTAMP_SAMPLE_INTERVAL_US = 100_000;
     private static final long ERROR_TIMESTAMP_SAMPLE_INTERVAL_US = 500_000;
     private static final long INITIALIZING_DURATION_US = 500_000;
     private static final long WAIT_FOR_ADVANCING_TIMESTAMP_US = 2_000_000;
@@ -52,6 +52,8 @@ public class DefaultAudioSink implements AudioSink {
 
     private int frameSize;
     private boolean isCompressed;
+    private long lastOutputLatencySampleNs;
+    private long outputLatencyUs;
 
     /** Decoded PCM samples per compressed access unit (e.g. 1024 for AAC-LC). */
     private int samplesPerFrame;
@@ -198,7 +200,7 @@ public class DefaultAudioSink implements AudioSink {
     public void start() {
         if (audioTrack != null) {
             Log.i(TAG, "start");
-            resetPositionTracker();
+            resetTimestampPolling();
             audioTrack.play();
         }
     }
@@ -245,7 +247,7 @@ public class DefaultAudioSink implements AudioSink {
             } catch (IllegalStateException e) {
                 Log.w(TAG, "pause failed", e);
             }
-            resetPositionTracker();
+            resetTimestampPolling();
         }
     }
 
@@ -322,30 +324,39 @@ public class DefaultAudioSink implements AudioSink {
 
     @Override
     public int getTimestamp(long[] framePosition, long[] nanoTime) {
-        if (audioTrack == null) {
+        if (audioTrack == null
+                || sampleRate <= 0
+                || audioTrack.getPlayState() == AudioTrack.PLAYSTATE_STOPPED) {
             return 0;
         }
-        AudioTimestamp ts = new AudioTimestamp();
-        try {
-            if (audioTrack.getTimestamp(ts)) {
-                framePosition[0] = ts.framePosition;
-                nanoTime[0] = ts.nanoTime;
-                return 2; // The platform may report a server or hardware timestamp.
+        long nowNs = System.nanoTime();
+        if (audioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+            maybeSamplePlayheadOffset(nowNs / 1000);
+            maybePollTimestamp(nowNs / 1000);
+            if (hasAdvancingTimestamp()) {
+                framePosition[0] = lastTimestampFramePosition;
+                nanoTime[0] = audioTimestamp.nanoTime;
+                return 2; // PRECISE
             }
-        } catch (Exception e) {
-            // fall through to estimate
         }
-        // Fallback: derive position from playback head + current clock
-        try {
-            if (audioTrack.getPlayState() == AudioTrack.PLAYSTATE_STOPPED) {
-                return 0;
+
+        long headFrames = getPlaybackHeadPosition();
+        long downstreamLatencyUs = 0;
+        if (!isCompressed) {
+            if (lastOutputLatencySampleNs == 0
+                    || nowNs - lastOutputLatencySampleNs >= 500_000_000L) {
+                outputLatencyUs = queryOutputLatencyUs();
+                lastOutputLatencySampleNs = nowNs;
             }
-            framePosition[0] = audioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
-            nanoTime[0] = System.nanoTime();
-            return 1;
-        } catch (IllegalStateException e) {
-            return 0;
+            downstreamLatencyUs = Math.max(0, outputLatencyUs - getLatency() * 1000L);
         }
+        long presentedFrames = headFrames - downstreamLatencyUs * sampleRate / 1_000_000L;
+        if (presentedFrames <= 0) {
+            return 0; // The playback head has not reached the output yet.
+        }
+        framePosition[0] = presentedFrames;
+        nanoTime[0] = nowNs;
+        return 1; // ESTIMATED
     }
 
     // --- Private helpers ---
@@ -411,6 +422,11 @@ public class DefaultAudioSink implements AudioSink {
         rawPlaybackHeadPosition = 0;
         rawPlaybackHeadWrapCount = 0;
         lastRawPlaybackHeadSampleTimeMs = 0;
+        resetTimestampPolling();
+    }
+
+    private void resetTimestampPolling() {
+        lastOutputLatencySampleNs = 0;
         smoothedPlayheadOffsetUs = 0;
         lastPlayheadSampleTimeUs = 0;
         nextPlayheadOffsetIndex = 0;
@@ -505,7 +521,7 @@ public class DefaultAudioSink implements AudioSink {
                 break;
             case TIMESTAMP_STATE_NO_TIMESTAMP:
                 if (updatedTimestamp) {
-                    resetPositionTracker();
+                    updateTimestampState(TIMESTAMP_STATE_INITIALIZING);
                 }
                 break;
             case TIMESTAMP_STATE_ERROR:
@@ -567,14 +583,13 @@ public class DefaultAudioSink implements AudioSink {
                             + playbackHeadPositionEstimateUs);
             updateTimestampState(TIMESTAMP_STATE_ERROR);
         } else if (timestampState == TIMESTAMP_STATE_ERROR) {
-            resetPositionTracker();
+            updateTimestampState(TIMESTAMP_STATE_INITIALIZING);
         }
     }
 
     private void updateTimestampFramePosition() {
         long rawFramePosition = audioTimestamp.framePosition & 0xFFFFFFFFL;
-        if (lastRawTimestampFramePosition >= 0
-                && rawFramePosition < lastRawTimestampFramePosition) {
+        if (lastRawTimestampFramePosition - rawFramePosition > 0x80000000L) {
             timestampWrapCount++;
         }
         lastRawTimestampFramePosition = rawFramePosition;
@@ -719,8 +734,13 @@ public class DefaultAudioSink implements AudioSink {
      * directly.
      */
     private long getHardwareLatencyUs() {
+        long latencyUs = queryOutputLatencyUs();
+        return latencyUs > 0 ? latencyUs : 100_000L;
+    }
+
+    private long queryOutputLatencyUs() {
         if (audioTrack == null) {
-            return 100_000L; // 100 ms safe default
+            return 0;
         }
         try {
             java.lang.reflect.Method m = AudioTrack.class.getDeclaredMethod("getLatency");
@@ -730,9 +750,9 @@ public class DefaultAudioSink implements AudioSink {
                 return (long) latencyMs * 1000L;
             }
         } catch (Exception e) {
-            // Reflection failed or value out of range — use fallback.
+            // Some devices do not expose the hidden latency API.
         }
-        return 100_000L; // 100 ms fallback
+        return 0;
     }
 
     private static int toAndroidEncoding(int avpEncoding) {

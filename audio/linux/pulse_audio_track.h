@@ -12,7 +12,6 @@
 #include <memory>
 
 #include "base/types.h"
-#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 
 namespace ave {
@@ -57,7 +56,6 @@ class PulseAudioTrack : public AudioTrack {
   bool WaitForOperation(pa_operation* operation);
   int operation_success_ = 0;
   int64_t bytes_written_ = 0;
-  mutable AudioTimestampTracker timestamp_tracker_;
 
   pa_threaded_mainloop* mainloop_;
   pa_context* context_;

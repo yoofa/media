@@ -123,12 +123,15 @@ status_t AlsaAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
       delay < 0 || delay > frames_written_) {
     return INVALID_OPERATION;
   }
-  return timestamp_tracker_.Observe(
-      {.framePosition = frames_written_ - delay,
-       .timeNs =
-           static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
-       .quality = AudioTimestampQuality::SYSTEM},
-      ts);
+  const int64_t time_ns =
+      static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec;
+  if (time_ns <= 0) {
+    return INVALID_OPERATION;
+  }
+  *ts = {.framePosition = frames_written_ - delay,
+         .timeNs = time_ns,
+         .quality = AudioTimestampQuality::ESTIMATED};
+  return OK;
 }
 
 int64_t AlsaAudioTrack::GetBufferDurationInUs() const {
@@ -151,7 +154,6 @@ status_t AlsaAudioTrack::Open(audio_config_t config,
 
   config_ = config;
   frames_written_ = 0;
-  timestamp_tracker_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -483,7 +485,6 @@ void AlsaAudioTrack::Stop() {
   std::scoped_lock lock(position_mutex_);
   LATE(snd_pcm_drop)(handle_);
   frames_written_ = 0;
-  timestamp_tracker_.Reset();
   playing_ = false;
 }
 
@@ -504,7 +505,6 @@ void AlsaAudioTrack::Flush() {
   LATE(snd_pcm_drop)(handle_);
   LATE(snd_pcm_prepare)(handle_);
   frames_written_ = 0;
-  timestamp_tracker_.Reset();
 }
 
 void AlsaAudioTrack::Close() {

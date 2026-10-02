@@ -104,19 +104,12 @@ status_t OpenSLESAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
       clock_gettime(CLOCK_MONOTONIC, &time) != 0) {
     return INVALID_OPERATION;
   }
-  AudioTimestamp observation;
-  status_t result = position_ms_tracker_.Observe(
-      {.framePosition = position_ms,
-       .timeNs =
-           static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
-       .quality = AudioTimestampQuality::ESTIMATED},
-      &observation, true);
-  if (result == OK) {
-    observation.framePosition =
-        observation.framePosition * config_.sample_rate / 1000;
-    *ts = observation;
-  }
-  return result;
+  const int64_t extended_ms = position_ms_unwrapper_.Extend(position_ms);
+  *ts = {
+      .framePosition = extended_ms * config_.sample_rate / 1000,
+      .timeNs = static_cast<int64_t>(time.tv_sec) * 1000000000LL + time.tv_nsec,
+      .quality = AudioTimestampQuality::ESTIMATED};
+  return OK;
 }
 
 int64_t OpenSLESAudioTrack::GetBufferDurationInUs() const {
@@ -127,7 +120,7 @@ status_t OpenSLESAudioTrack::Open(audio_config_t config,
                                   AudioCallback cb,
                                   void* cookie) {
   config_ = config;
-  position_ms_tracker_.Reset();
+  position_ms_unwrapper_.Reset();
   callback_ = cb;
   cookie_ = cookie;
 
@@ -269,7 +262,7 @@ void OpenSLESAudioTrack::Stop() {
 
   is_playing_ = false;
   (*player_buffer_queue_)->Clear(player_buffer_queue_);
-  position_ms_tracker_.Reset();
+  position_ms_unwrapper_.Reset();
 }
 
 void OpenSLESAudioTrack::Pause() {

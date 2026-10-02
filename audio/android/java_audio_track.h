@@ -10,7 +10,6 @@
 
 #include <jni.h>
 
-#include "media/audio/audio_timestamp_tracker.h"
 #include "media/audio/audio_track.h"
 #include "third_party/jni_zero/java_refs.h"
 
@@ -56,7 +55,6 @@ class JavaAudioTrack : public AudioTrack {
   void Close() override;
 
  private:
-  mutable AudioTimestampTracker timestamp_tracker_;
   // Convert native audio_format_t to AudioSink encoding constant.
   static int ToAudioSinkEncoding(audio_format_t format);
 

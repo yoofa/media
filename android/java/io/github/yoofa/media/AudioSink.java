@@ -121,14 +121,14 @@ public interface AudioSink {
     long getBufferDurationUs();
 
     /**
-     * Retrieves the playback timestamp: the frame position and the system clock nanosecond time
-     * at which that position was observed.
+     * Retrieves the playback timestamp: the frame position and the system clock nanosecond time at
+     * which that position was observed.
      *
      * @param framePosition long[1] output: frame position played since open.
-     * @param nanoTime      long[1] output: CLOCK_MONOTONIC nanoseconds for that position.
-     * @return quality: 0 unavailable, 1 estimated, 2 system, 3 hardware.
-     *         Position is in PCM frames, with a new epoch after open, stop or flush.
-     *         Legacy 32-bit positions are extended by the native track.
+     * @param nanoTime long[1] output: CLOCK_MONOTONIC nanoseconds for that position.
+     * @return quality: 0 unavailable, 1 estimated, 2 precise. Position is in PCM frames, with a new
+     *     epoch after open, stop or flush. Implementations extend wrapping platform counters before
+     *     returning.
      */
     @CalledByNative
     int getTimestamp(long[] framePosition, long[] nanoTime);
