@@ -1077,10 +1077,11 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitLATM() {
       format_->SetPrivateData(
           static_cast<uint32_t>(config.audio_specific_config.size()),
           config.audio_specific_config.data());
-      AVE_LOG(LS_INFO) << "ESQueue LATM format ready: sample_rate="
-                       << format_->sample_rate() << " channel_layout="
-                       << static_cast<int>(format_->channel_layout())
-                       << " asc_size=" << config.audio_specific_config.size();
+      AVE_LOG(LS_VERBOSE) << "ESQueue LATM format ready: sample_rate="
+                          << format_->sample_rate() << " channel_layout="
+                          << static_cast<int>(format_->channel_layout())
+                          << " asc_size="
+                          << config.audio_specific_config.size();
     } else if (!latm_stream_mux_read_) {
       ++offset;
       continue;

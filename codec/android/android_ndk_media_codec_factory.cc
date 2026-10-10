@@ -18,7 +18,7 @@ namespace ave {
 namespace media {
 
 AndroidNdkMediaCodecFactory::AndroidNdkMediaCodecFactory() {
-  AVE_LOG(LS_INFO) << "AndroidNdkMediaCodecFactory: created";
+  AVE_LOG(LS_VERBOSE) << "AndroidNdkMediaCodecFactory: created";
 }
 
 AndroidNdkMediaCodecFactory::~AndroidNdkMediaCodecFactory() = default;
@@ -36,7 +36,7 @@ std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodecByType(
                         << static_cast<int>(codec_id);
     return nullptr;
   }
-  AVE_LOG(LS_INFO)
+  AVE_LOG(LS_VERBOSE)
       << "AndroidNdkMediaCodecFactory: CreateCodecByType, codec_id="
       << static_cast<int>(codec_id) << ", mime=" << mime
       << ", encoder=" << encoder;
@@ -45,8 +45,8 @@ std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodecByType(
 
 std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodecByName(
     const std::string& name) {
-  AVE_LOG(LS_INFO) << "AndroidNdkMediaCodecFactory: CreateCodecByName: "
-                   << name;
+  AVE_LOG(LS_VERBOSE) << "AndroidNdkMediaCodecFactory: CreateCodecByName: "
+                      << name;
   auto codec = std::make_shared<AndroidNdkMediaCodec>(name.c_str());
   return codec;
 }
@@ -54,8 +54,8 @@ std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodecByName(
 std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodecByMime(
     const std::string& mime,
     bool encoder) {
-  AVE_LOG(LS_INFO) << "AndroidNdkMediaCodecFactory: CreateCodecByMime: " << mime
-                   << ", encoder=" << encoder;
+  AVE_LOG(LS_VERBOSE) << "AndroidNdkMediaCodecFactory: CreateCodecByMime: "
+                      << mime << ", encoder=" << encoder;
   if (!encoder && mime == "video/dolby-vision") {
     // Try creating Dolby Vision decoder first
     auto codec = std::make_shared<AndroidNdkMediaCodec>(

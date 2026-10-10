@@ -183,8 +183,9 @@ status_t JavaAudioTrack::Open(audio_config_t config,
   int channel_count = ChannelLayoutToChannelCount(config.channel_layout);
   int encoding = ToAudioSinkEncoding(config.format);
 
-  AVE_LOG(LS_INFO) << "JavaAudioTrack::Open: sampleRate=" << config.sample_rate
-                   << " channels=" << channel_count << " encoding=" << encoding;
+  AVE_LOG(LS_VERBOSE) << "JavaAudioTrack::Open: sampleRate="
+                      << config.sample_rate << " channels=" << channel_count
+                      << " encoding=" << encoding;
 
   JNIEnv* env = AttachCurrentThreadIfNeeded();
   bool ok = Java_AudioSink_open(env, j_audio_sink_,

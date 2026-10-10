@@ -204,7 +204,7 @@ class TSParser::Stream {
                  TSParser::SyncEvent* event) {
     if (expected_continuity_counter_ >= 0 &&
         (unsigned)expected_continuity_counter_ != continuity_counter) {
-      AVE_LOG(LS_WARNING) << "Discontinuity on stream PID " << elementary_pid_;
+      AVE_LOG(LS_VERBOSE) << "Discontinuity on stream PID " << elementary_pid_;
       payload_started_ = false;
       if (pes_buffer_) {
         pes_buffer_->setRange(0, 0);
@@ -222,7 +222,7 @@ class TSParser::Stream {
       if (payload_started_) {
         const status_t err = Flush(event);
         if (err != OK) {
-          AVE_LOG(LS_WARNING) << "Discarding malformed PES on stream PID "
+          AVE_LOG(LS_VERBOSE) << "Discarding malformed PES on stream PID "
                               << elementary_pid_ << ", err=" << err;
         }
       }

@@ -103,7 +103,8 @@ AndroidNativeWindowRender::AndroidNativeWindowRender(ANativeWindow* window)
     : native_window_(window) {
   if (native_window_) {
     ANativeWindow_acquire(native_window_);
-    AVE_LOG(LS_INFO) << "AndroidNativeWindowRender: window=" << native_window_;
+    AVE_LOG(LS_VERBOSE) << "AndroidNativeWindowRender: window="
+                        << native_window_;
   }
 }
 

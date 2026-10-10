@@ -449,18 +449,19 @@ std::shared_ptr<Buffer> MakeAVCCodecSpecificData(
   if (sarWidth != nullptr && sarHeight != nullptr) {
     if ((*sarWidth > 0 && *sarHeight > 0) &&
         (*sarWidth != 1 || *sarHeight != 1)) {
-      AVE_LOG(LS_INFO) << "found AVC codec config (" << *width << " x "
-                       << *height << ", " << AVCProfileToString(profile)
-                       << "-profile level " << level / 10 << "." << level % 10
-                       << ") SAR " << *sarWidth << " : " << *sarHeight;
+      AVE_LOG(LS_VERBOSE) << "found AVC codec config (" << *width << " x "
+                          << *height << ", " << AVCProfileToString(profile)
+                          << "-profile level " << level / 10 << "."
+                          << level % 10 << ") SAR " << *sarWidth << " : "
+                          << *sarHeight;
     } else {
       // We treat *:0 and 0:* (unspecified) as 1:1.
       *sarWidth = 0;
       *sarHeight = 0;
-      AVE_LOG(LS_INFO) << "found AVC codec config (" << *width << " x "
-                       << *height << ", " << AVCProfileToString(profile)
-                       << "-profile level " << level / 10 << "." << level % 10
-                       << ")";
+      AVE_LOG(LS_VERBOSE) << "found AVC codec config (" << *width << " x "
+                          << *height << ", " << AVCProfileToString(profile)
+                          << "-profile level " << level / 10 << "."
+                          << level % 10 << ")";
     }
   }
   return csd;

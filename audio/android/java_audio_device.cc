@@ -32,12 +32,12 @@ status_t JavaAudioDevice::Init() {
     AVE_LOG(LS_ERROR) << "JavaAudioDevice::Init: no AudioDevice";
     return INVALID_OPERATION;
   }
-  AVE_LOG(LS_INFO) << "JavaAudioDevice::Init: OK";
+  AVE_LOG(LS_VERBOSE) << "JavaAudioDevice::Init: OK";
   return 0;
 }
 
 std::shared_ptr<AudioTrack> JavaAudioDevice::CreateAudioTrack() {
-  AVE_LOG(LS_INFO) << "JavaAudioDevice::CreateAudioTrack";
+  AVE_LOG(LS_VERBOSE) << "JavaAudioDevice::CreateAudioTrack";
   if (!j_audio_device_.obj()) {
     AVE_LOG(LS_ERROR) << "JavaAudioDevice::CreateAudioTrack: no AudioDevice";
     return nullptr;

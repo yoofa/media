@@ -19,7 +19,8 @@ namespace media {
 HardwareCodecFactory::HardwareCodecFactory() {
 #if defined(AVE_ANDROID)
   platform_factory_ = std::make_shared<AndroidNdkMediaCodecFactory>();
-  AVE_LOG(LS_INFO) << "HardwareCodecFactory: using AndroidNdkMediaCodecFactory";
+  AVE_LOG(LS_VERBOSE)
+      << "HardwareCodecFactory: using AndroidNdkMediaCodecFactory";
 #else
   AVE_LOG(LS_INFO)
       << "HardwareCodecFactory: no platform hardware codec available";
@@ -40,8 +41,8 @@ std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByType(CodecId codec_id,
   if (platform_factory_) {
     auto codec = platform_factory_->CreateCodecByType(codec_id, encoder);
     if (codec) {
-      AVE_LOG(LS_INFO) << "HardwareCodecFactory: created codec by type "
-                       << static_cast<int>(codec_id);
+      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by type "
+                          << static_cast<int>(codec_id);
       return codec;
     }
     AVE_LOG(LS_VERBOSE)
@@ -56,8 +57,8 @@ std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByName(
   if (platform_factory_) {
     auto codec = platform_factory_->CreateCodecByName(name);
     if (codec) {
-      AVE_LOG(LS_INFO) << "HardwareCodecFactory: created codec by name: "
-                       << name;
+      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by name: "
+                          << name;
       return codec;
     }
   }
@@ -70,8 +71,8 @@ std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByMime(
   if (platform_factory_) {
     auto codec = platform_factory_->CreateCodecByMime(mime, encoder);
     if (codec) {
-      AVE_LOG(LS_INFO) << "HardwareCodecFactory: created codec by mime: "
-                       << mime;
+      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by mime: "
+                          << mime;
       return codec;
     }
   }
