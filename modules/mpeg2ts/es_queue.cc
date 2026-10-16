@@ -780,7 +780,9 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
     }
 
     format_->SetMime(MEDIA_MIMETYPE_VIDEO_AVC);
-    format_->SetPrivateData(static_cast<uint32_t>(csd->size()), csd->data());
+    // Match the Annex B framing used by the access units.
+    format_->SetPrivateData(static_cast<uint32_t>(codec_config.size()),
+                            codec_config.data());
     if (width > 0) {
       format_->SetWidth(width);
     }
@@ -793,7 +795,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
     }
     AVE_LOG(LS_VERBOSE) << "ESQueue H264 format ready: width="
                         << format_->width() << " height=" << format_->height()
-                        << " csd_size=" << csd->size();
+                        << " csd_size=" << codec_config.size();
   };
 
   auto build_access_unit =
