@@ -18,12 +18,33 @@ const char* get_media_type_string(MediaType media_type) {
       return "audio";
     case MediaType::DATA:
       return "data";
+    case MediaType::TIMED_TEXT:
+      return "timed_text";
     case MediaType::SUBTITLE:
       return "subtitle";
     case MediaType::ATTACHMENT:
       return "attachment";
     default:
       return nullptr;
+  }
+}
+
+const char* get_media_type_log_tag(MediaType media_type) {
+  switch (media_type) {
+    case MediaType::VIDEO:
+      return "[VIDEO]";
+    case MediaType::AUDIO:
+      return "[AUDIO]";
+    case MediaType::DATA:
+      return "[DATA]";
+    case MediaType::TIMED_TEXT:
+      return "[TIMED_TEXT]";
+    case MediaType::SUBTITLE:
+      return "[SUBTITLE]";
+    case MediaType::ATTACHMENT:
+      return "[ATTACHMENT]";
+    default:
+      return "[UNKNOWN]";
   }
 }
 

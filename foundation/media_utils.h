@@ -36,6 +36,10 @@ enum class MediaType {
   MAX,
 };
 
+// Returns nullptr if the type has no media name.
+const char* get_media_type_string(MediaType media_type);
+const char* get_media_type_log_tag(MediaType media_type);
+
 enum class PictureType {
   NONE = -1,
   I,
@@ -58,8 +62,6 @@ enum class FieldOrder {
 // max csd data size 4k
 static constexpr size_t kMaxCsdSize =
     4096;  // or whatever maximum size is appropriate
-
-const char* get_media_type_string(enum MediaType media_type);
 
 /*******************************************************/
 struct AudioSampleInfo {

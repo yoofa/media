@@ -11,6 +11,8 @@
 #include <mutex>
 #include <unordered_map>
 
+#include <media/NdkMediaError.h>
+
 #include "../codec.h"
 
 struct AMediaCodec;
@@ -62,7 +64,9 @@ class AndroidNdkMediaCodec : public Codec {
                                    int64_t presentation_time_us,
                                    uint32_t flags);
   void NotifyOutputFormatChanged(AMediaFormat* format);
-  void NotifyError(status_t error);
+  void NotifyError(media_status_t error,
+                   int32_t action_code,
+                   const char* detail);
   void NotifyFrameRendered(std::shared_ptr<Message> message);
 
  private:

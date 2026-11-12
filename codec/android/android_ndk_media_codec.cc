@@ -24,6 +24,7 @@
 #include "media/audio/channel_layout.h"
 #include "media/foundation/media_errors.h"
 #include "media/foundation/media_mimes.h"
+#include "media/foundation/media_utils.h"
 #include "media/foundation/pixel_format.h"
 
 namespace ave {
@@ -314,7 +315,6 @@ bool ConvertHvccToAnnexBCsd(const uint8_t* hvcc,
 void OnAsyncInputAvailable(AMediaCodec* /*codec*/,
                            void* userdata,
                            int32_t index) {
-  AVE_LOG(LS_VERBOSE) << "NDK cb: input available, index=" << index;
   reinterpret_cast<AndroidNdkMediaCodec*>(userdata)->NotifyInputBufferAvailable(
       static_cast<size_t>(index));
 }
@@ -323,10 +323,6 @@ void OnAsyncOutputAvailable(AMediaCodec* /*codec*/,
                             void* userdata,
                             int32_t index,
                             AMediaCodecBufferInfo* info) {
-  AVE_LOG(LS_VERBOSE) << "NDK cb: output available, index=" << index
-                      << ", size=" << (info ? info->size : -1)
-                      << ", pts=" << (info ? info->presentationTimeUs : -1)
-                      << ", flags=" << (info ? info->flags : -1);
   reinterpret_cast<AndroidNdkMediaCodec*>(userdata)
       ->NotifyOutputBufferAvailable(
           static_cast<size_t>(index), info ? info->offset : 0,
@@ -337,8 +333,6 @@ void OnAsyncOutputAvailable(AMediaCodec* /*codec*/,
 void OnAsyncFormatChanged(AMediaCodec* /*codec*/,
                           void* userdata,
                           AMediaFormat* format) {
-  AVE_LOG(LS_VERBOSE) << "NDK cb: format changed: "
-                      << (format ? AMediaFormat_toString(format) : "null");
   reinterpret_cast<AndroidNdkMediaCodec*>(userdata)->NotifyOutputFormatChanged(
       format);
 }
@@ -348,11 +342,8 @@ void OnAsyncError(AMediaCodec* /*codec*/,
                   media_status_t error,
                   int32_t action_code,
                   const char* detail) {
-  AVE_LOG(LS_ERROR) << "NDK cb: error=" << error
-                    << ", action_code=" << action_code
-                    << ", detail=" << (detail ? detail : "none");
   reinterpret_cast<AndroidNdkMediaCodec*>(userdata)->NotifyError(
-      MapMediaStatus(error));
+      error, action_code, detail);
 }
 
 }  // namespace
@@ -399,15 +390,18 @@ bool AndroidNdkMediaCodec::IsValid() const {
 
 AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
     const std::shared_ptr<MediaMeta>& format) {
+  const char* stream_tag = get_media_type_log_tag(format->stream_type());
   AMediaFormat* ndk_format = AMediaFormat_new();
   if (!ndk_format) {
-    AVE_LOG(LS_ERROR) << "MediaMetaToAMediaFormat: AMediaFormat_new failed";
+    AVE_LOG(LS_ERROR) << stream_tag
+                      << " MediaMetaToAMediaFormat: AMediaFormat_new failed";
     return nullptr;
   }
 
   std::string mime = mime_.empty() ? format->mime() : mime_;
   AMediaFormat_setString(ndk_format, AMEDIAFORMAT_KEY_MIME, mime.c_str());
-  AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: mime=" << mime;
+  AVE_LOG(LS_VERBOSE) << stream_tag
+                      << " MediaMetaToAMediaFormat: mime=" << mime;
 
   if (format->stream_type() == MediaType::VIDEO) {
     int32_t width = format->width();
@@ -415,14 +409,15 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
     if (width > 0 && height > 0) {
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_WIDTH, width);
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_HEIGHT, height);
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: video " << width << "x"
-                          << height;
+      AVE_LOG(LS_VERBOSE) << stream_tag << " MediaMetaToAMediaFormat: video "
+                          << width << "x" << height;
     }
 
     int32_t fps = format->fps();
     if (fps > 0) {
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_FRAME_RATE, fps);
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: fps=" << fps;
+      AVE_LOG(LS_VERBOSE) << stream_tag
+                          << " MediaMetaToAMediaFormat: fps=" << fps;
     }
 
     // Only set profile/level for encoders. Decoders read profile/level from
@@ -479,7 +474,8 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
           AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_PROFILE,
                                 android_profile);
           AVE_LOG(LS_VERBOSE)
-              << "MediaMetaToAMediaFormat: Dolby Vision profile=" << dv_profile
+              << stream_tag
+              << " MediaMetaToAMediaFormat: Dolby Vision profile=" << dv_profile
               << " -> android_profile=" << android_profile;
         }
       }
@@ -488,7 +484,8 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
           AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_LEVEL,
                                 android_level);
           AVE_LOG(LS_VERBOSE)
-              << "MediaMetaToAMediaFormat: Dolby Vision level=" << dv_level
+              << stream_tag
+              << " MediaMetaToAMediaFormat: Dolby Vision level=" << dv_level
               << " -> android_level=" << android_level;
         }
       }
@@ -506,7 +503,8 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
     if (sample_rate > 0) {
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_SAMPLE_RATE,
                             static_cast<int32_t>(sample_rate));
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: sample_rate="
+      AVE_LOG(LS_VERBOSE) << stream_tag
+                          << " MediaMetaToAMediaFormat: sample_rate="
                           << sample_rate;
     }
 
@@ -515,7 +513,7 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
     if (channel_count > 0) {
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_CHANNEL_COUNT,
                             channel_count);
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: channels="
+      AVE_LOG(LS_VERBOSE) << stream_tag << " MediaMetaToAMediaFormat: channels="
                           << channel_count;
     }
 
@@ -527,7 +525,8 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
 
     AMediaFormat_setInt32(ndk_format, kMaxInputSizeKey,
                           kDefaultAudioMaxInputSize);
-    AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: max_input_size="
+    AVE_LOG(LS_VERBOSE) << stream_tag
+                        << " MediaMetaToAMediaFormat: max_input_size="
                         << kDefaultAudioMaxInputSize;
   }
 
@@ -553,7 +552,8 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
       // H.264: Convert AVCC → Annex B csd-0 (SPS) + csd-1 (PPS)
       // Also extract NAL length size for access unit conversion.
       nal_length_size_ = (csd_data[4] & 0x03) + 1;
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: AVCC nal_length_size="
+      AVE_LOG(LS_VERBOSE) << stream_tag
+                          << " MediaMetaToAMediaFormat: AVCC nal_length_size="
                           << (int)nal_length_size_;
       std::vector<uint8_t> csd0_buf;
       std::vector<uint8_t> csd1_buf;
@@ -563,40 +563,46 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
         AMediaFormat_setBuffer(ndk_format, "csd-1", csd1_buf.data(),
                                csd1_buf.size());
         AVE_LOG(LS_VERBOSE)
-            << "MediaMetaToAMediaFormat: AVCC→AnnexB csd-0=" << csd0_buf.size()
+            << stream_tag
+            << " MediaMetaToAMediaFormat: AVCC→AnnexB csd-0=" << csd0_buf.size()
             << " bytes, csd-1=" << csd1_buf.size() << " bytes";
       } else {
         AVE_LOG(LS_WARNING)
-            << "MediaMetaToAMediaFormat: AVCC parse failed, passing raw CSD";
+            << stream_tag
+            << " MediaMetaToAMediaFormat: AVCC parse failed, passing raw CSD";
         AMediaFormat_setBuffer(ndk_format, "csd-0", csd->data(), csd->size());
         nal_length_size_ = 0;  // disable access unit conversion
       }
     } else if (is_hevc && IsHvccFormat(csd_data, csd_size)) {
       // HEVC: Convert HVCC → Annex B csd-0 (VPS+SPS+PPS)
       nal_length_size_ = (csd_data[21] & 0x03) + 1;
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: HVCC nal_length_size="
+      AVE_LOG(LS_VERBOSE) << stream_tag
+                          << " MediaMetaToAMediaFormat: HVCC nal_length_size="
                           << (int)nal_length_size_;
       std::vector<uint8_t> csd0_buf;
       if (ConvertHvccToAnnexBCsd(csd_data, csd_size, csd0_buf)) {
         AMediaFormat_setBuffer(ndk_format, "csd-0", csd0_buf.data(),
                                csd0_buf.size());
         AVE_LOG(LS_VERBOSE)
-            << "MediaMetaToAMediaFormat: HVCC→AnnexB csd-0=" << csd0_buf.size()
+            << stream_tag
+            << " MediaMetaToAMediaFormat: HVCC→AnnexB csd-0=" << csd0_buf.size()
             << " bytes";
       } else {
         AVE_LOG(LS_WARNING)
-            << "MediaMetaToAMediaFormat: HVCC parse failed, passing raw CSD";
+            << stream_tag
+            << " MediaMetaToAMediaFormat: HVCC parse failed, passing raw CSD";
         AMediaFormat_setBuffer(ndk_format, "csd-0", csd->data(), csd->size());
       }
     } else {
       // Audio (AudioSpecificConfig) or already Annex B — pass through as-is
       AMediaFormat_setBuffer(ndk_format, "csd-0", csd->data(), csd->size());
-      AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: csd-0 passthrough, size="
-                          << csd->size();
+      AVE_LOG(LS_VERBOSE)
+          << stream_tag << " MediaMetaToAMediaFormat: csd-0 passthrough, size="
+          << csd->size();
     }
   }
 
-  AVE_LOG(LS_VERBOSE) << "MediaMetaToAMediaFormat: result="
+  AVE_LOG(LS_VERBOSE) << stream_tag << " MediaMetaToAMediaFormat: result="
                       << AMediaFormat_toString(ndk_format);
   return ndk_format;
 }
@@ -619,13 +625,14 @@ status_t AndroidNdkMediaCodec::Configure(
     mime_ = config->info.mime;
   }
   media_type_ = config->info.media_type;
-  AVE_LOG(LS_VERBOSE) << "Configure: mime=" << mime_
-                      << ", media_type=" << static_cast<int>(media_type_)
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " Configure: mime=" << mime_
                       << ", is_encoder=" << is_encoder_;
 
   AMediaFormat* ndk_format = MediaMetaToAMediaFormat(config->format);
   if (!ndk_format) {
-    AVE_LOG(LS_ERROR) << "Configure: failed to create AMediaFormat";
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " Configure: failed to create AMediaFormat";
     return UNKNOWN_ERROR;
   }
 
@@ -640,11 +647,13 @@ status_t AndroidNdkMediaCodec::Configure(
       surface_mode_ = true;
       ANativeWindow_acquire(surface);
       surface_ = surface;
-      AVE_LOG(LS_VERBOSE) << "Configure: surface mode, window=" << surface;
+      AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                          << " Configure: surface mode, window=" << surface;
     }
   }
   if (!surface_mode_) {
-    AVE_LOG(LS_VERBOSE) << "Configure: buffer mode";
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " Configure: buffer mode";
   }
 
   // Register NDK async callbacks BEFORE AMediaCodec_configure.
@@ -660,7 +669,8 @@ status_t AndroidNdkMediaCodec::Configure(
     media_status_t cb_status = AMediaCodec_setAsyncNotifyCallback(
         android_media_codec_, async_cb, this);
     if (cb_status != AMEDIA_OK) {
-      AVE_LOG(LS_ERROR) << "Configure: setAsyncNotifyCallback failed, status="
+      AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                        << " Configure: setAsyncNotifyCallback failed, status="
                         << cb_status;
       AMediaFormat_delete(ndk_format);
       if (surface_) {
@@ -669,9 +679,11 @@ status_t AndroidNdkMediaCodec::Configure(
       }
       return MapMediaStatus(cb_status);
     }
-    AVE_LOG(LS_VERBOSE) << "Configure: async callbacks registered";
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " Configure: async callbacks registered";
   } else {
-    AVE_LOG(LS_ERROR) << "Configure: async callbacks require API 28+";
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " Configure: async callbacks require API 28+";
     AMediaFormat_delete(ndk_format);
     return ERROR_UNSUPPORTED;
   }
@@ -685,10 +697,12 @@ status_t AndroidNdkMediaCodec::Configure(
   AMediaFormat_delete(ndk_format);
 
   if (status != AMEDIA_OK) {
-    AVE_LOG(LS_ERROR) << "Configure: AMediaCodec_configure failed, status="
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " Configure: AMediaCodec_configure failed, status="
                       << status;
     if (!is_encoder_ && mime_ == "video/dolby-vision") {
-      AVE_LOG(LS_WARNING) << "Configure: Dolby Vision configure failed, "
+      AVE_LOG(LS_WARNING) << get_media_type_log_tag(media_type_)
+                          << " Configure: Dolby Vision configure failed, "
                              "falling back to video/hevc";
       AMediaCodec_delete(android_media_codec_);
       android_media_codec_ = AMediaCodec_createDecoderByType("video/hevc");
@@ -724,14 +738,16 @@ status_t AndroidNdkMediaCodec::Configure(
       AMediaFormat_delete(hevc_format);
       if (status != AMEDIA_OK) {
         AVE_LOG(LS_ERROR)
-            << "Configure: HEVC fallback configure failed, status=" << status;
+            << get_media_type_log_tag(media_type_)
+            << " Configure: HEVC fallback configure failed, status=" << status;
         if (surface_) {
           ANativeWindow_release(surface_);
           surface_ = nullptr;
         }
         return MapMediaStatus(status);
       }
-      AVE_LOG(LS_INFO) << "Configure: HEVC fallback configure succeeded!";
+      AVE_LOG(LS_INFO) << get_media_type_log_tag(media_type_)
+                       << " Configure: HEVC fallback configure succeeded!";
     } else {
       if (surface_) {
         ANativeWindow_release(surface_);
@@ -754,7 +770,8 @@ status_t AndroidNdkMediaCodec::Configure(
     output_height_ = config->format->height();
   }
 
-  AVE_LOG(LS_VERBOSE) << "Configure: success";
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " Configure: success";
   return OK;
 }
 
@@ -762,12 +779,14 @@ status_t AndroidNdkMediaCodec::SetCallback(CodecCallback* callback) {
   std::scoped_lock lock(mutex_);
 
   if (!android_media_codec_) {
-    AVE_LOG(LS_ERROR) << "SetCallback: codec not created";
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " SetCallback: codec not created";
     return NO_INIT;
   }
 
   callback_ = callback;
-  AVE_LOG(LS_VERBOSE) << "SetCallback: callback stored, codec="
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " SetCallback: callback stored, codec="
                       << android_media_codec_;
   return OK;
 }
@@ -776,31 +795,43 @@ status_t AndroidNdkMediaCodec::Start() {
   std::scoped_lock lock(mutex_);
 
   if (!android_media_codec_) {
-    AVE_LOG(LS_ERROR) << "Start: codec not created";
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " Start: codec not created";
     return NO_INIT;
   }
 
-  AVE_LOG(LS_VERBOSE) << "Start: starting AMediaCodec";
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " Start: starting AMediaCodec";
   media_status_t status = AMediaCodec_start(android_media_codec_);
   if (status != AMEDIA_OK) {
-    AVE_LOG(LS_ERROR) << "Start: AMediaCodec_start failed, status=" << status;
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " Start: AMediaCodec_start failed, status=" << status;
     return MapMediaStatus(status);
   }
 
-  AVE_LOG(LS_VERBOSE) << "Start: success";
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " Start: success";
   return OK;
 }
 
 status_t AndroidNdkMediaCodec::Stop() {
-  if (!android_media_codec_) {
-    AVE_LOG(LS_WARNING) << "Stop: codec not created";
+  AMediaCodec* codec;
+  const char* stream_tag;
+  {
+    std::scoped_lock lock(mutex_);
+    codec = android_media_codec_;
+    stream_tag = get_media_type_log_tag(media_type_);
+  }
+  if (!codec) {
+    AVE_LOG(LS_WARNING) << stream_tag << " Stop: codec not created";
     return NO_INIT;
   }
 
-  AVE_LOG(LS_VERBOSE) << "Stop: stopping AMediaCodec";
-  media_status_t status = AMediaCodec_stop(android_media_codec_);
+  AVE_LOG(LS_VERBOSE) << stream_tag << " Stop: stopping AMediaCodec";
+  media_status_t status = AMediaCodec_stop(codec);
   if (status != AMEDIA_OK) {
-    AVE_LOG(LS_ERROR) << "Stop: AMediaCodec_stop failed, status=" << status;
+    AVE_LOG(LS_ERROR) << stream_tag
+                      << " Stop: AMediaCodec_stop failed, status=" << status;
   }
 
   {
@@ -829,7 +860,8 @@ status_t AndroidNdkMediaCodec::Flush() {
     return NO_INIT;
   }
 
-  AVE_LOG(LS_VERBOSE) << "Flush: flushing AMediaCodec";
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " Flush: flushing AMediaCodec";
   media_status_t status = AMediaCodec_flush(android_media_codec_);
 
   input_buffers_.clear();
@@ -860,22 +892,25 @@ status_t AndroidNdkMediaCodec::GetInputBuffer(
   // Do NOT hold mutex_ during AMediaCodec_getInputBuffer — same deadlock
   // avoidance as QueueInputBuffer / ReleaseOutputBuffer.
   AMediaCodec* codec = nullptr;
+  const char* stream_tag;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
       return NO_INIT;
     }
     codec = android_media_codec_;
+    stream_tag = get_media_type_log_tag(media_type_);
   }
 
   size_t size = 0;
   auto* addr = AMediaCodec_getInputBuffer(codec, index, &size);
   if (!addr) {
-    AVE_LOG(LS_ERROR) << "GetInputBuffer: null buffer for index=" << index;
+    AVE_LOG(LS_ERROR) << stream_tag
+                      << " GetInputBuffer: null buffer for index=" << index;
     return ERROR_RETRY;
   }
 
-  AVE_LOG(LS_VERBOSE) << "GetInputBuffer: index=" << index
+  AVE_LOG(LS_VERBOSE) << stream_tag << " GetInputBuffer: index=" << index
                       << ", capacity=" << size;
 
   {
@@ -955,7 +990,8 @@ status_t AndroidNdkMediaCodec::GetOutputBuffer(
   size_t total_size = 0;
   auto* addr = AMediaCodec_getOutputBuffer(codec, index, &total_size);
   if (!addr) {
-    AVE_LOG(LS_ERROR) << "GetOutputBuffer: null buffer for index=" << index;
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(mtype)
+                      << " GetOutputBuffer: null buffer for index=" << index;
     return UNKNOWN_ERROR;
   }
 
@@ -966,11 +1002,13 @@ status_t AndroidNdkMediaCodec::GetOutputBuffer(
     data_offset = buf_info.offset;
     data_size = buf_info.size;
   } else {
-    AVE_LOG(LS_WARNING) << "GetOutputBuffer: no bufferInfo for index=" << index
+    AVE_LOG(LS_WARNING) << get_media_type_log_tag(mtype)
+                        << " GetOutputBuffer: no bufferInfo for index=" << index
                         << ", using raw capacity=" << total_size;
   }
 
-  AVE_LOG(LS_VERBOSE) << "GetOutputBuffer: index=" << index
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(mtype)
+                      << " GetOutputBuffer: index=" << index
                       << ", total_size=" << total_size
                       << ", data_offset=" << data_offset
                       << ", data_size=" << data_size
@@ -1011,7 +1049,8 @@ status_t AndroidNdkMediaCodec::GetOutputBuffer(
         if (audio_pts_us <= 0 ||
             std::llabs(audio_pts_us - expected_pts_us) > tolerance_us) {
           AVE_LOG(LS_VERBOSE)
-              << "GetOutputBuffer[AUDIO]: replacing codec pts=" << audio_pts_us
+              << get_media_type_log_tag(mtype)
+              << " GetOutputBuffer: replacing codec pts=" << audio_pts_us
               << " with synthesized pts=" << expected_pts_us
               << " expected=" << expected_pts_us
               << " tolerance=" << tolerance_us;
@@ -1086,7 +1125,8 @@ ssize_t AndroidNdkMediaCodec::DequeueInputBuffer(int64_t timeoutUs) {
   }
 
   auto index = AMediaCodec_dequeueInputBuffer(android_media_codec_, timeoutUs);
-  AVE_LOG(LS_VERBOSE) << "DequeueInputBuffer: index=" << index;
+  AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                      << " DequeueInputBuffer: index=" << index;
   return static_cast<ssize_t>(index);
 }
 
@@ -1094,14 +1134,17 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
   // Do NOT hold the mutex_ here — AMediaCodec_queueInputBuffer may trigger
   // async callbacks that also try to lock mutex_.
   std::shared_ptr<CodecBuffer> input_buffer;
+  const char* stream_tag;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
       return NO_INIT;
     }
+    stream_tag = get_media_type_log_tag(media_type_);
     auto it = input_buffers_.find(index);
     if (it == input_buffers_.end()) {
-      AVE_LOG(LS_ERROR) << "QueueInputBuffer: no buffer for index=" << index;
+      AVE_LOG(LS_ERROR) << stream_tag
+                        << " QueueInputBuffer: no buffer for index=" << index;
       return INVALID_OPERATION;
     }
     input_buffer = it->second;
@@ -1137,7 +1180,7 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
       pos += 4 + nal_size;
     }
     // Log first few bytes after conversion to confirm Annex B start code
-    AVE_LOG(LS_VERBOSE) << "QueueInputBuffer[VIDEO]: index=" << index
+    AVE_LOG(LS_VERBOSE) << stream_tag << " QueueInputBuffer: index=" << index
                         << ", size=" << size << ", pts=" << pts << ", first4=["
                         << static_cast<int>(p[0]) << " "
                         << static_cast<int>(p[1]) << " "
@@ -1145,7 +1188,7 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
                         << static_cast<int>(p[3]) << "]";
   }
 
-  AVE_LOG(LS_VERBOSE) << "QueueInputBuffer: index=" << index
+  AVE_LOG(LS_VERBOSE) << stream_tag << " QueueInputBuffer: index=" << index
                       << ", offset=" << offset << ", size=" << size
                       << ", pts=" << pts << ", flags=" << flags;
 
@@ -1158,7 +1201,8 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
                                                     size, pts, flags);
 
   if (ret != AMEDIA_OK) {
-    AVE_LOG(LS_ERROR) << "QueueInputBuffer: failed, status=" << ret
+    AVE_LOG(LS_ERROR) << stream_tag
+                      << " QueueInputBuffer: failed, status=" << ret
                       << ", index=" << index << ", size=" << size;
   }
 
@@ -1179,7 +1223,8 @@ ssize_t AndroidNdkMediaCodec::DequeueOutputBuffer(int64_t timeout_us) {
     output_buffer_infos_[static_cast<size_t>(index)] = {
         info.offset, info.size, info.presentationTimeUs,
         static_cast<uint32_t>(info.flags)};
-    AVE_LOG(LS_VERBOSE) << "DequeueOutputBuffer: index=" << index
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " DequeueOutputBuffer: index=" << index
                         << ", size=" << info.size
                         << ", pts=" << info.presentationTimeUs;
   }
@@ -1192,12 +1237,14 @@ status_t AndroidNdkMediaCodec::ReleaseOutputBuffer(size_t index, bool render) {
   // trigger async callbacks that also try to lock mutex_, causing deadlock
   // (same pattern as QueueInputBuffer).
   AMediaCodec* codec = nullptr;
+  const char* stream_tag;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
       return NO_INIT;
     }
     codec = android_media_codec_;
+    stream_tag = get_media_type_log_tag(media_type_);
     // Erase map entries BEFORE the NDK call. The NDK call may immediately
     // recycle the buffer and trigger OnAsyncOutputAvailable for the same
     // index, which stores a new entry.  If we erased AFTER the NDK call,
@@ -1207,13 +1254,14 @@ status_t AndroidNdkMediaCodec::ReleaseOutputBuffer(size_t index, bool render) {
     output_buffer_infos_.erase(index);
   }
 
-  AVE_LOG(LS_VERBOSE) << "ReleaseOutputBuffer: index=" << index
+  AVE_LOG(LS_VERBOSE) << stream_tag << " ReleaseOutputBuffer: index=" << index
                       << ", render=" << render;
 
   media_status_t ret = AMediaCodec_releaseOutputBuffer(codec, index, render);
 
   if (ret != AMEDIA_OK) {
-    AVE_LOG(LS_ERROR) << "ReleaseOutputBuffer: failed, status=" << ret;
+    AVE_LOG(LS_ERROR) << stream_tag
+                      << " ReleaseOutputBuffer: failed, status=" << ret;
   }
 
   return MapMediaStatus(ret);
@@ -1225,6 +1273,8 @@ void AndroidNdkMediaCodec::NotifyInputBufferAvailable(size_t index) {
   CodecCallback* cb = nullptr;
   {
     std::scoped_lock lock(mutex_);
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " NDK cb: input available, index=" << index;
     cb = callback_;
   }
   if (cb) {
@@ -1240,6 +1290,10 @@ void AndroidNdkMediaCodec::NotifyOutputBufferAvailable(
     uint32_t flags) {
   {
     std::scoped_lock lock(mutex_);
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " NDK cb: output available, index=" << index
+                        << ", size=" << size << ", pts=" << presentation_time_us
+                        << ", flags=" << flags;
     output_buffer_infos_[index] = {offset, size, presentation_time_us, flags};
   }
   CodecCallback* cb = nullptr;
@@ -1257,6 +1311,9 @@ void AndroidNdkMediaCodec::NotifyOutputFormatChanged(AMediaFormat* format) {
   std::shared_ptr<MediaMeta> meta;
   {
     std::scoped_lock lock(mutex_);
+    AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
+                        << " NDK cb: format changed: "
+                        << (format ? AMediaFormat_toString(format) : "null");
     cb = callback_;
     meta = MediaMeta::CreatePtr(media_type_);
     if (format && media_type_ == MediaType::VIDEO) {
@@ -1278,7 +1335,8 @@ void AndroidNdkMediaCodec::NotifyOutputFormatChanged(AMediaFormat* format) {
       if (AMediaFormat_getInt32(format, "stride", &stride)) {
         output_stride_ = stride;
       }
-      AVE_LOG(LS_INFO) << "OutputFormatChanged: video " << output_width_ << "x"
+      AVE_LOG(LS_INFO) << get_media_type_log_tag(media_type_)
+                       << " OutputFormatChanged: " << output_width_ << "x"
                        << output_height_
                        << " color_format=" << output_color_format_
                        << " stride=" << output_stride_;
@@ -1295,7 +1353,8 @@ void AndroidNdkMediaCodec::NotifyOutputFormatChanged(AMediaFormat* format) {
         meta->SetChannelLayout(GuessChannelLayout(channel_count));
         output_channel_count_ = channel_count;
       }
-      AVE_LOG(LS_INFO) << "OutputFormatChanged: audio sample_rate="
+      AVE_LOG(LS_INFO) << get_media_type_log_tag(media_type_)
+                       << " OutputFormatChanged: sample_rate="
                        << output_sample_rate_
                        << " channels=" << output_channel_count_;
     }
@@ -1305,14 +1364,20 @@ void AndroidNdkMediaCodec::NotifyOutputFormatChanged(AMediaFormat* format) {
   }
 }
 
-void AndroidNdkMediaCodec::NotifyError(status_t error) {
+void AndroidNdkMediaCodec::NotifyError(media_status_t error,
+                                       int32_t action_code,
+                                       const char* detail) {
   CodecCallback* cb = nullptr;
   {
     std::scoped_lock lock(mutex_);
+    AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
+                      << " NDK cb: error=" << error
+                      << ", action_code=" << action_code
+                      << ", detail=" << (detail ? detail : "none");
     cb = callback_;
   }
   if (cb) {
-    cb->OnError(error);
+    cb->OnError(MapMediaStatus(error));
   }
 }
 
