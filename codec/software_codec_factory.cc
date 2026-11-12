@@ -59,6 +59,10 @@ std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodecByName(
 std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodecByMime(
     const std::string& mime,
     bool encoder) {
+  // opus
+  if (mime == "audio/opus") {
+    return std::make_shared<OpusCodec>(encoder);
+  }
 #ifdef AVE_FFMPEG_CODEC
   if (ffmpeg_factory_) {
     return ffmpeg_factory_->CreateCodecByMime(mime, encoder);
