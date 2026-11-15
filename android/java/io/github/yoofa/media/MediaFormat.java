@@ -7,6 +7,7 @@
 package io.github.yoofa.media;
 
 import org.jni_zero.CalledByNative;
+import org.jni_zero.JniType;
 
 /**
  * Describes the format of media content (audio or video track).
@@ -53,7 +54,7 @@ public class MediaFormat {
     }
 
     @CalledByNative
-    public void setMimeType(String mimeType) {
+    public void setMimeType(@JniType("std::string") String mimeType) {
         this.mimeType = mimeType;
     }
 

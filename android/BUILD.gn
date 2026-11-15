@@ -45,6 +45,7 @@ if (is_android) {
     deps = [
       ":generated_media_jni",
       "//base:logging",
+      "//base/android:ave_jni",
       "//third_party/jni_zero",
     ]
   }
