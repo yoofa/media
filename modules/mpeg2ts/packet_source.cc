@@ -70,7 +70,7 @@ std::shared_ptr<MediaMeta> PacketSource::GetFormat() {
   for (auto& entry : queue_) {
     if (!entry.IsDiscontinuity() && entry.frame_ && entry.frame_->size() > 0) {
       // Frames with data should have format information
-      SetFormat(std::make_shared<MediaMeta>(*entry.frame_));
+      SetFormat(std::make_shared<MediaMeta>(*entry.frame_->meta()));
       return format_;
     }
   }
@@ -101,8 +101,8 @@ status_t PacketSource::DequeueAccessUnit(std::shared_ptr<MediaFrame>& frame) {
 
     DiscontinuitySegment& seg = discontinuity_segments_.front();
 
-    int64_t time_us = frame->pts().us_or(-1);
-    latest_dequeued_meta_ = std::make_shared<MediaMeta>(*frame);
+    int64_t time_us = frame->meta()->pts().us_or(-1);
+    latest_dequeued_meta_ = std::make_shared<MediaMeta>(*frame->meta());
     if (time_us > seg.max_deque_time_us_) {
       seg.max_deque_time_us_ = time_us;
     }
@@ -141,7 +141,7 @@ void PacketSource::QueueAccessUnit(std::shared_ptr<MediaFrame> frame) {
   queue_.push_back(QueueEntry{.frame_ = frame});
   condition_.notify_one();
 
-  int64_t last_queued_time_us = frame->pts().us_or(-1);
+  int64_t last_queued_time_us = frame->meta()->pts().us_or(-1);
   if (last_queued_time_us >= 0) {
     last_queued_time_us_ = last_queued_time_us;
 
@@ -154,7 +154,7 @@ void PacketSource::QueueAccessUnit(std::shared_ptr<MediaFrame> frame) {
     }
   }
 
-  latest_enqueued_meta_ = std::make_shared<MediaMeta>(*frame);
+  latest_enqueued_meta_ = std::make_shared<MediaMeta>(*frame->meta());
 }
 
 void PacketSource::QueueDiscontinuity(DiscontinuityType type,
@@ -271,7 +271,7 @@ status_t PacketSource::NextBufferTime(int64_t* time_us) {
   }
 
   std::shared_ptr<MediaFrame> frame = queue_.front().frame_;
-  *time_us = frame->pts().us_or(-1);
+  *time_us = frame->meta()->pts().us_or(-1);
 
   return OK;
 }

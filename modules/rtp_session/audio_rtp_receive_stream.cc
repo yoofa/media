@@ -86,7 +86,8 @@ void AudioRtpReceiveStream::DeliverPacket(BufferedAudioPacket packet) {
         static_cast<int64_t>(*packet.duration_rtp_ticks) * 1'000'000 /
         static_cast<int64_t>(config_.rtp_clock_rate_hz));
   }
-  frame->SetCodec(config_.payload_type_codecs.at(packet.payload_type))
+  frame->meta()
+      ->SetCodec(config_.payload_type_codecs.at(packet.payload_type))
       .SetSampleRate(config_.rtp_clock_rate_hz)
       .SetChannelLayout(CHANNEL_LAYOUT_MONO)
       .SetPts(pts)

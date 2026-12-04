@@ -28,12 +28,12 @@ MediaFrame::CreateSharedAsCopy(void* data, size_t size, MediaType media_type) {
 }
 
 MediaFrame::MediaFrame(size_t size, MediaType media_type)
-    : MediaMeta(media_type),
+    : meta_(media_type),
       data_(size == 0 ? nullptr : std::make_shared<media::Buffer>(size)),
       buffer_type_(FrameBufferType::kTypeNormal),
       native_handle_(nullptr) {}
 
-MediaFrame::MediaFrame(const MediaFrame& other) : MediaMeta(other) {
+MediaFrame::MediaFrame(const MediaFrame& other) : meta_(other.meta_) {
   arrival_time_ = other.arrival_time_;
   if (other.buffer_type_ == FrameBufferType::kTypeNormal) {
     data_ = other.data_;
@@ -61,7 +61,7 @@ void MediaFrame::ensureCapacity(size_t capacity, bool copy) {
 }
 
 AudioSampleInfo* MediaFrame::audio_info() {
-  auto* sample_info = this->sample_info();
+  auto* sample_info = meta_.sample_info();
   if (sample_info == nullptr) {
     return nullptr;
   }
@@ -69,7 +69,7 @@ AudioSampleInfo* MediaFrame::audio_info() {
 }
 
 VideoSampleInfo* MediaFrame::video_info() {
-  auto* sample_info = this->sample_info();
+  auto* sample_info = meta_.sample_info();
   if (sample_info == nullptr) {
     return nullptr;
   }

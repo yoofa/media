@@ -32,19 +32,20 @@ AudioRtpSendStream::~AudioRtpSendStream() = default;
 
 void AudioRtpSendStream::OnFrame(const std::shared_ptr<MediaFrame>& frame) {
   if (rtp_sender_audio_ == nullptr || frame == nullptr || frame->size() == 0 ||
-      frame->stream_type() != MediaType::AUDIO || !frame->pts().IsFinite()) {
+      frame->meta()->stream_type() != MediaType::AUDIO ||
+      !frame->meta()->pts().IsFinite()) {
     return;
   }
 
-  const uint32_t rtp_timestamp = timestamp_mapper_.Map(frame->pts());
+  const uint32_t rtp_timestamp = timestamp_mapper_.Map(frame->meta()->pts());
   rtp_rtcp::RTPSenderAudio::RtpAudioFrame rtp_frame;
   rtp_frame.type = rtp_rtcp::AudioFrameType::kAudioFrameSpeech;
   rtp_frame.payload = std::span<const uint8_t>(frame->data(), frame->size());
   rtp_frame.payload_id = config_.payload_type;
   rtp_frame.rtp_timestamp = rtp_timestamp;
-  rtp_frame.capture_time = frame->pts();
+  rtp_frame.capture_time = frame->meta()->pts();
 
-  config_.rtp_rtcp->OnSendingRtpFrame(rtp_timestamp, frame->pts().ms(),
+  config_.rtp_rtcp->OnSendingRtpFrame(rtp_timestamp, frame->meta()->pts().ms(),
                                       config_.payload_type, false);
   if (!rtp_sender_audio_->SendAudio(rtp_frame)) {
     AVE_LOG(LS_WARNING) << "Failed to send encoded audio RTP frame";

@@ -16,7 +16,7 @@
 namespace ave {
 namespace media {
 
-class MediaFrame : public MediaMeta {
+class MediaFrame {
  public:
   enum class FrameBufferType {
     kTypeNormal,
@@ -36,12 +36,11 @@ class MediaFrame : public MediaMeta {
 
   MediaFrame() = delete;
   MediaFrame(size_t size, MediaType media_type);
-  ~MediaFrame() override = default;
   // only support copy construct
   MediaFrame(const MediaFrame& other);
 
-  // use meta() to get media metadata, other functions will be deprecated
-  MediaMeta* meta() { return this; }
+  MediaMeta* meta() { return &meta_; }
+  const MediaMeta* meta() const { return &meta_; }
 
   // buffer releated
   std::shared_ptr<media::Buffer>& buffer() { return data_; }
@@ -70,6 +69,7 @@ class MediaFrame : public MediaMeta {
   base::Timestamp arrival_time() const { return arrival_time_; }
 
  private:
+  MediaMeta meta_;
   std::shared_ptr<media::Buffer> data_;
   FrameBufferType buffer_type_;
   void* native_handle_;

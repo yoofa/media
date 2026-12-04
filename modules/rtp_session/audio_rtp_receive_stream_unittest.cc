@@ -124,9 +124,9 @@ TEST(AudioRtpReceiveStreamTest, EmitsOrderedEncodedMediaFrames) {
   stream.OnRtpPacket(create_rtp_packet(8, 1480, 43));
   const std::shared_ptr<MediaFrame> frame = sink.WaitForFrame();
   ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(frame->codec(), CodecId::AVE_CODEC_ID_OPUS);
-  EXPECT_EQ(frame->pts(), base::Timestamp::Zero());
-  EXPECT_EQ(frame->duration(), base::TimeDelta::Millis(10));
+  EXPECT_EQ(frame->meta()->codec(), CodecId::AVE_CODEC_ID_OPUS);
+  EXPECT_EQ(frame->meta()->pts(), base::Timestamp::Zero());
+  EXPECT_EQ(frame->meta()->duration(), base::TimeDelta::Millis(10));
   EXPECT_EQ(frame->arrival_time(), base::Timestamp::Millis(7));
   ASSERT_EQ(frame->size(), 1U);
   EXPECT_EQ(frame->data()[0], 42U);

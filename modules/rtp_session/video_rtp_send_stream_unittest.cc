@@ -92,7 +92,8 @@ TEST(VideoRtpSendStreamTest, PacketizesLargeAnnexBIdrAsH264FuA) {
   data[3] = 1;
   data[4] = 0x65;
   std::fill(data + 5, data + frame->size(), 0x55);
-  frame->SetCodec(CodecId::AVE_CODEC_ID_H264)
+  frame->meta()
+      ->SetCodec(CodecId::AVE_CODEC_ID_H264)
       .SetWidth(1920)
       .SetHeight(1080)
       .SetPictureType(PictureType::I)

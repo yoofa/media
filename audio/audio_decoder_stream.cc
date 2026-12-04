@@ -107,7 +107,7 @@ void AudioDecoderStream::OnFrame(const std::shared_ptr<MediaFrame>& frame) {
   if (!running_.load() || frame == nullptr || frame->size() == 0) {
     return;
   }
-  if (frame->codec() != config_.codec_id) {
+  if (frame->meta()->codec() != config_.codec_id) {
     if (config_.observer != nullptr) {
       config_.observer->OnDecoderInputDrop(frame->size());
     }

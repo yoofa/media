@@ -56,19 +56,20 @@ VideoRtpSendStream::~VideoRtpSendStream() = default;
 
 void VideoRtpSendStream::OnFrame(const std::shared_ptr<MediaFrame>& frame) {
   if (rtp_sender_video_ == nullptr || frame == nullptr || frame->size() == 0 ||
-      frame->stream_type() != MediaType::VIDEO ||
-      frame->codec() != CodecId::AVE_CODEC_ID_H264 ||
-      !frame->pts().IsFinite()) {
+      frame->meta()->stream_type() != MediaType::VIDEO ||
+      frame->meta()->codec() != CodecId::AVE_CODEC_ID_H264 ||
+      !frame->meta()->pts().IsFinite()) {
     return;
   }
-  const std::optional<uint16_t> width = ToRtpDimension(frame->width());
-  const std::optional<uint16_t> height = ToRtpDimension(frame->height());
+  const std::optional<uint16_t> width = ToRtpDimension(frame->meta()->width());
+  const std::optional<uint16_t> height =
+      ToRtpDimension(frame->meta()->height());
   if (!width.has_value() || !height.has_value()) {
     AVE_LOG(LS_WARNING) << "Dropping H.264 frame with invalid dimensions";
     return;
   }
 
-  const bool is_key_frame = frame->picture_type() == PictureType::I ||
+  const bool is_key_frame = frame->meta()->picture_type() == PictureType::I ||
                             IsIDR(frame->data(), frame->size());
   rtp_rtcp::RTPVideoHeader video_header;
   video_header.codec = VideoCodecType::kVideoCodecH264;
@@ -82,7 +83,7 @@ void VideoRtpSendStream::OnFrame(const std::shared_ptr<MediaFrame>& frame) {
   h264_header.packetization_mode = config_.packetization_mode;
   video_header.video_type_header = std::move(h264_header);
 
-  const uint32_t rtp_timestamp = timestamp_mapper_.Map(frame->pts());
+  const uint32_t rtp_timestamp = timestamp_mapper_.Map(frame->meta()->pts());
   const base::Timestamp capture_time = frame->arrival_time().IsFinite()
                                            ? frame->arrival_time()
                                            : config_.clock->CurrentTime();

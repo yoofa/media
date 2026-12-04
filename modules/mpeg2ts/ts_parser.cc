@@ -437,7 +437,7 @@ class TSParser::Stream {
       }
 
       if (event && !event->HasReturnedData() && (!IsVideo() || format)) {
-        const int64_t au_time_us = access_unit->pts().us_or(-1);
+        const int64_t au_time_us = access_unit->meta()->pts().us_or(-1);
         if (au_time_us >= 0) {
           event->Init(0, source_, au_time_us,
                       IsVideo() ? SourceType::VIDEO : SourceType::AUDIO);

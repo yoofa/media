@@ -165,10 +165,11 @@ TEST(AudioEncoderStreamTest, PublishesOneEncodedFrameToTwoSinks) {
   const std::shared_ptr<MediaFrame> frame = first_sink.first_frame();
   ASSERT_NE(frame, nullptr);
   EXPECT_EQ(frame, second_sink.first_frame());
-  EXPECT_EQ(frame->stream_type(), MediaType::AUDIO);
-  EXPECT_EQ(frame->codec(), CodecId::AVE_CODEC_ID_OPUS);
-  EXPECT_EQ(frame->sample_rate(), kSampleRateHz);
-  EXPECT_EQ(frame->duration(), base::TimeDelta::Millis(kFrameDurationMs));
+  EXPECT_EQ(frame->meta()->stream_type(), MediaType::AUDIO);
+  EXPECT_EQ(frame->meta()->codec(), CodecId::AVE_CODEC_ID_OPUS);
+  EXPECT_EQ(frame->meta()->sample_rate(), kSampleRateHz);
+  EXPECT_EQ(frame->meta()->duration(),
+            base::TimeDelta::Millis(kFrameDurationMs));
   EXPECT_GT(frame->size(), 0U);
 
   encoder.Stop();

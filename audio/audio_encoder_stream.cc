@@ -218,7 +218,8 @@ std::shared_ptr<MediaFrame> AudioEncoderStream::CreateEncodedFrame(
   auto frame = MediaFrame::CreateShared(codec_buffer.size(), MediaType::AUDIO);
   std::memcpy(frame->data(), codec_buffer.data(), codec_buffer.size());
   frame->setRange(0, codec_buffer.size());
-  frame->SetCodec(config_.codec_id)
+  frame->meta()
+      ->SetCodec(config_.codec_id)
       .SetSampleRate(config_.sample_rate_hz)
       .SetChannelLayout(config_.channel_layout)
       .SetSamplesPerChannel(static_cast<int64_t>(config_.sample_rate_hz) *
@@ -233,8 +234,8 @@ std::shared_ptr<MediaFrame> AudioEncoderStream::CreateEncodedFrame(
   if (format != nullptr) {
     const std::shared_ptr<base::Buffer> private_data = format->private_data();
     if (private_data != nullptr && !private_data->empty()) {
-      frame->SetPrivateData(static_cast<uint32_t>(private_data->size()),
-                            private_data->data());
+      frame->meta()->SetPrivateData(static_cast<uint32_t>(private_data->size()),
+                                    private_data->data());
     }
   }
   return frame;

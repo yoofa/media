@@ -654,7 +654,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnit(bool force_flush) {
             : MediaType::AUDIO);
 
     if (info.timestamp_us_ >= 0) {
-      access_unit->SetPts(base::Timestamp::Micros(info.timestamp_us_));
+      access_unit->meta()->SetPts(base::Timestamp::Micros(info.timestamp_us_));
     }
 
     memmove(buffer_->data(), buffer_->data() + info.length_,
@@ -835,7 +835,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
 
     int64_t time_us = FetchTimestamp(consumed_size);
     if (time_us >= 0) {
-      access_unit->SetPts(base::Timestamp::Micros(time_us));
+      access_unit->meta()->SetPts(base::Timestamp::Micros(time_us));
     }
     AVE_LOG_IF(LS_INFO, base::AveConfig::GetInstance().demuxer_logs_enabled())
         << "ESQueue H264 AU: pts_us=" << time_us << " size=" << access_unit_size
@@ -847,18 +847,18 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
 
     maybe_update_format();
 
-    access_unit->SetMime(MEDIA_MIMETYPE_VIDEO_AVC);
+    access_unit->meta()->SetMime(MEDIA_MIMETYPE_VIDEO_AVC);
     if (format_) {
       if (format_->width() > 0) {
-        access_unit->SetWidth(format_->width());
+        access_unit->meta()->SetWidth(format_->width());
       }
       if (format_->height() > 0) {
-        access_unit->SetHeight(format_->height());
+        access_unit->meta()->SetHeight(format_->height());
       }
     }
 
     if (has_idr || has_i_slice) {
-      access_unit->SetPictureType(PictureType::I);
+      access_unit->meta()->SetPictureType(PictureType::I);
     }
 
     AVE_LOG(LS_VERBOSE) << "ESQueue H264 access unit: nal_count="
@@ -973,8 +973,9 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitAAC() {
       auto access_unit =
           CreateFrameCopy(data + offset, frame_length, MediaType::AUDIO);
       if (time_us >= 0) {
-        access_unit->SetPts(base::Timestamp::Micros(time_us));
-        access_unit->SetDuration(base::TimeDelta::Micros(frame_duration_us));
+        access_unit->meta()->SetPts(base::Timestamp::Micros(time_us));
+        access_unit->meta()->SetDuration(
+            base::TimeDelta::Micros(frame_duration_us));
       }
 
       memmove(buffer_->data(), buffer_->data() + offset + frame_length,
@@ -987,17 +988,17 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitAAC() {
       }
 
       format_->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
-      access_unit->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
+      access_unit->meta()->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
 
       format_->SetSampleRate(sample_rate);
-      access_unit->SetSampleRate(sample_rate);
+      access_unit->meta()->SetSampleRate(sample_rate);
 
       const uint8_t channel_count = GetChannelCount(header.channel_config);
       if (channel_count > 0) {
         const ChannelLayout layout = GuessChannelLayout(channel_count);
         if (layout != CHANNEL_LAYOUT_UNSUPPORTED) {
           format_->SetChannelLayout(layout);
-          access_unit->SetChannelLayout(layout);
+          access_unit->meta()->SetChannelLayout(layout);
         }
       }
 
@@ -1122,16 +1123,16 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitLATM() {
         CreateFrameCopy(payload.data(), payload.size(), MediaType::AUDIO);
     int64_t time_us = FetchTimestamp(offset + frame_size);
     if (time_us >= 0) {
-      access_unit->SetPts(base::Timestamp::Micros(time_us));
+      access_unit->meta()->SetPts(base::Timestamp::Micros(time_us));
     }
 
     memmove(buffer_->data(), buffer_->data() + offset + frame_size,
             size - offset - frame_size);
     buffer_->setRange(0, size - offset - frame_size);
 
-    access_unit->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
-    access_unit->SetSampleRate(format_->sample_rate());
-    access_unit->SetChannelLayout(format_->channel_layout());
+    access_unit->meta()->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
+    access_unit->meta()->SetSampleRate(format_->sample_rate());
+    access_unit->meta()->SetChannelLayout(format_->channel_layout());
     return access_unit;
   }
 

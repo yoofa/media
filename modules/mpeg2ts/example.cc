@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
         while (video_source->Read(frame, nullptr) == OK) {
           ++video_frames;
           AVE_LOG(LS_VERBOSE) << "Got video frame: size=" << frame->size()
-                              << ", pts=" << frame->pts().us();
+                              << ", pts=" << frame->meta()->pts().us();
         }
       }
 
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
         while (audio_source->Read(frame, nullptr) == OK) {
           ++audio_frames;
           AVE_LOG(LS_VERBOSE) << "Got audio frame: size=" << frame->size()
-                              << ", pts=" << frame->pts().us();
+                              << ", pts=" << frame->meta()->pts().us();
         }
       }
     }

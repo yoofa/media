@@ -252,7 +252,8 @@ std::shared_ptr<MediaFrame> VideoRtpReceiveStream::TryAssembleFrame() {
   frame->setRange(0, annex_b.size());
   const base::Timestamp pts =
       timestamp_mapper_.Map(pending_frame_->rtp_timestamp);
-  frame->SetCodec(CodecId::AVE_CODEC_ID_H264)
+  frame->meta()
+      ->SetCodec(CodecId::AVE_CODEC_ID_H264)
       .SetPictureType(key_frame ? PictureType::I : PictureType::P)
       .SetPts(pts)
       .SetDts(pts);

@@ -174,7 +174,10 @@ ave_library("media_clock") {
 #
 ave_library("unittest_sources") {
   testonly = true
-  sources = [ "async_media_frame_source_unittest.cc" ]
+  sources = [
+    "async_media_frame_source_unittest.cc",
+    "media_frame_unittest.cc",
+  ]
   deps = [
     ":media_frame",
     ":media_source_sink",

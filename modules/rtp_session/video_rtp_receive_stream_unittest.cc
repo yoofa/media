@@ -81,9 +81,9 @@ TEST(VideoRtpReceiveStreamTest, ReordersFuAAndEmitsAnnexBIdr) {
   const std::shared_ptr<MediaFrame> frame =
       frames.empty() ? nullptr : frames.front();
   ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(frame->codec(), CodecId::AVE_CODEC_ID_H264);
-  EXPECT_EQ(frame->picture_type(), PictureType::I);
-  EXPECT_EQ(frame->pts(), base::Timestamp::Zero());
+  EXPECT_EQ(frame->meta()->codec(), CodecId::AVE_CODEC_ID_H264);
+  EXPECT_EQ(frame->meta()->picture_type(), PictureType::I);
+  EXPECT_EQ(frame->meta()->pts(), base::Timestamp::Zero());
   EXPECT_EQ(std::vector<uint8_t>(frame->data(), frame->data() + frame->size()),
             (std::vector<uint8_t>{0, 0, 0, 1, 0x65, 0x11, 0x22, 0x33, 0x44,
                                   0x55, 0x66}));
@@ -111,10 +111,10 @@ TEST(VideoRtpReceiveStreamTest, ResetsDiscontinuousTimestampMonotonically) {
 
   const auto frames = sink.WaitForFrames(4);
   ASSERT_EQ(frames.size(), 4U);
-  EXPECT_EQ(frames[0]->pts(), base::Timestamp::Zero());
-  EXPECT_GT(frames[1]->pts(), frames[0]->pts());
-  EXPECT_GT(frames[2]->pts(), frames[1]->pts());
-  EXPECT_GT(frames[3]->pts(), frames[2]->pts());
+  EXPECT_EQ(frames[0]->meta()->pts(), base::Timestamp::Zero());
+  EXPECT_GT(frames[1]->meta()->pts(), frames[0]->meta()->pts());
+  EXPECT_GT(frames[2]->meta()->pts(), frames[1]->meta()->pts());
+  EXPECT_GT(frames[3]->meta()->pts(), frames[2]->meta()->pts());
 
   stream.Stop();
   stream.RemoveSink(&sink);

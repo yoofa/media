@@ -228,7 +228,7 @@ status_t FramingQueue::ParseAACFrame() {
 
   ADTSHeader header{};
   if (ParseADTSHeader(frameStart, frameSize, &header) == OK) {
-    frame->SetSampleRate(GetSamplingRate(header.sampling_freq_index));
+    frame->meta()->SetSampleRate(GetSamplingRate(header.sampling_freq_index));
   }
 
   frames_.push(frame);
