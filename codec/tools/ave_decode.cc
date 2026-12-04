@@ -220,12 +220,6 @@ int main(int argc, char** argv) {
 
     AVE_LOG(LS_INFO) << "Decoding " << input_file << " to " << output_file
                      << " using codec: " << codec_type;
-
-    codec = CreateCodecByType(codec_id, false);
-    if (!codec) {
-      AVE_LOG(LS_ERROR) << "Failed to create decoder for codec: " << codec_type;
-      return 1;
-    }
   }
 
   // Open input and output files
@@ -366,6 +360,15 @@ int main(int argc, char** argv) {
   format->SetBitsPerSample(16);
 
   config->format = format;
+  config->codec_id = codec_id;
+  config->info.is_encoder = false;
+  if (!use_passthrough) {
+    codec = CreateCodec(*config);
+    if (!codec) {
+      AVE_LOG(LS_ERROR) << "Failed to create decoder for codec: " << codec_type;
+      return 1;
+    }
+  }
   status_t result = codec->Configure(config);
   if (result != OK) {
     AVE_LOG(LS_ERROR) << "Failed to configure decoder: " << result;

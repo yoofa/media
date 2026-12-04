@@ -40,27 +40,21 @@ std::vector<CodecInfo> DummyCodecFactory::GetSupportedCodecs() {
   return supported_codecs_;
 }
 
-std::shared_ptr<Codec> DummyCodecFactory::CreateCodecByType(CodecId codec_id,
-                                                            bool encoder) {
-  return std::make_shared<DummyCodec>(encoder);
-}
-
-std::shared_ptr<Codec> DummyCodecFactory::CreateCodecByName(
-    const std::string& name) {
-  if (name == "dummy_encoder") {
-    return std::make_shared<DummyCodec>(true);
+std::shared_ptr<Codec> DummyCodecFactory::CreateCodec(
+    const CodecConfig& config) {
+  if (!config.info.name.empty()) {
+    if (config.info.name == "dummy_encoder") {
+      return std::make_shared<DummyCodec>(true);
+    }
+    if (config.info.name == "dummy_decoder") {
+      return std::make_shared<DummyCodec>(false);
+    }
+    return nullptr;
   }
-  if (name == "dummy_decoder") {
-    return std::make_shared<DummyCodec>(false);
-  }
-  return nullptr;
-}
-
-std::shared_ptr<Codec> DummyCodecFactory::CreateCodecByMime(
-    const std::string& mime,
-    bool encoder) {
-  if (mime == "video/dummy" || mime == "audio/dummy") {
-    return std::make_shared<DummyCodec>(encoder);
+  const auto mime = config.GetMime();
+  if (config.codec_id != CodecId::AVE_CODEC_ID_NONE || mime == "video/dummy" ||
+      mime == "audio/dummy") {
+    return std::make_shared<DummyCodec>(config.info.is_encoder);
   }
   return nullptr;
 }

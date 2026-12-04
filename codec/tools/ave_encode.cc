@@ -191,12 +191,6 @@ int main(int argc, char** argv) {
 
     AVE_LOG(LS_INFO) << "Encoding " << input_file << " to " << output_file
                      << " using codec: " << codec_type;
-
-    codec = CreateCodecByType(codec_id, true);
-    if (!codec) {
-      AVE_LOG(LS_ERROR) << "Failed to create encoder for codec: " << codec_type;
-      return 1;
-    }
   }
 
   // Open input and output files
@@ -234,6 +228,15 @@ int main(int argc, char** argv) {
   }
 
   config->format = format;
+  config->codec_id = codec_id;
+  config->info.is_encoder = true;
+  if (!use_passthrough) {
+    codec = CreateCodec(*config);
+    if (!codec) {
+      AVE_LOG(LS_ERROR) << "Failed to create encoder for codec: " << codec_type;
+      return 1;
+    }
+  }
   status_t result = codec->Configure(config);
   if (result != OK) {
     AVE_LOG(LS_ERROR) << "Failed to configure encoder: " << result;

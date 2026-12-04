@@ -10,6 +10,7 @@
 
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 #include <media/NdkMediaError.h>
 
@@ -36,6 +37,9 @@ class AndroidNdkMediaCodec : public Codec {
   explicit AndroidNdkMediaCodec(const char* mime_or_name,
                                 CreatedBy type = kCreatedByName,
                                 bool encoder = true);
+  AndroidNdkMediaCodec(std::string mime,
+                       bool encoder,
+                       std::vector<std::string> candidates);
   ~AndroidNdkMediaCodec() override;
 
   status_t Configure(const std::shared_ptr<CodecConfig>& config) override;
@@ -70,6 +74,9 @@ class AndroidNdkMediaCodec : public Codec {
   void NotifyFrameRendered(std::shared_ptr<Message> message);
 
  private:
+  status_t ConfigureCurrent(const std::shared_ptr<CodecConfig>& config);
+  bool CreateNextCandidate();
+
   /**
    * Converts MediaMeta track format to AMediaFormat for codec configuration.
    * @param format Source media metadata.
@@ -90,6 +97,7 @@ class AndroidNdkMediaCodec : public Codec {
   CodecCallback* callback_ = nullptr;
   bool is_encoder_ = false;
   std::string mime_;
+  std::vector<std::string> candidates_;
   MediaType media_type_ = MediaType::UNKNOWN;
 
   // True when video decoder is configured with a surface (ANativeWindow).

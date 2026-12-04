@@ -46,12 +46,15 @@ AudioDecoderStream::AudioDecoderStream(const Config& config)
     AVE_LOG(LS_ERROR) << "AudioDecoderStream requires a decoder config";
     return;
   }
-  decoder_ = CreateCodecByType(config_.codec_id, false);
+  auto codec_config = std::make_shared<CodecConfig>(*config_.decoder_config);
+  codec_config->codec_id = config_.codec_id;
+  codec_config->info.is_encoder = false;
+  decoder_ = CreateCodec(*codec_config);
   if (decoder_ == nullptr && config_.codec_id == CodecId::AVE_CODEC_ID_OPUS) {
     decoder_ = std::make_shared<OpusCodec>(false);
   }
   if (decoder_ == nullptr || decoder_->SetCallback(this) != OK ||
-      decoder_->Configure(config_.decoder_config) != OK) {
+      decoder_->Configure(codec_config) != OK) {
     AVE_LOG(LS_ERROR) << "Failed to configure audio decoder";
     if (decoder_ != nullptr) {
       decoder_->Release();

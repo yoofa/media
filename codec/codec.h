@@ -32,6 +32,8 @@ struct CodecInfo {
 
   bool is_encoder = false;
   bool hardware_accelerated = false;
+  // This codec entry can only be used with secure playback enabled.
+  bool requires_secure_playback = false;
 };
 
 // callback for codec
@@ -54,9 +56,23 @@ class CodecCallback {
 // codec configuration
 struct CodecConfig {
   CodecInfo info;
+  CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
   std::shared_ptr<VideoRender> video_render;
   std::shared_ptr<Crypto> crypto;
   std::shared_ptr<MediaMeta> format;
+
+  std::string GetMime() const {
+    if (!info.mime.empty()) {
+      return info.mime;
+    }
+    if (format && !format->mime().empty()) {
+      return format->mime();
+    }
+    const char* mime = CodecIdToMime(
+        codec_id != CodecId::AVE_CODEC_ID_NONE || !format ? codec_id
+                                                          : format->codec());
+    return mime ? mime : "";
+  }
 };
 
 // this class is porting from Android MediaCodec

@@ -15,6 +15,7 @@
 
 #include "../../audio/channel_layout.h"
 #include "../../codec/codec_id.h"
+#include "../../foundation/media_mimes.h"
 #include "../../foundation/media_utils.h"
 
 #include "libavutil/channel_layout.h"
@@ -22,6 +23,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/dovi_meta.h>
 }
 
 namespace ave {
@@ -311,8 +313,20 @@ void ExtractMetaFromVideoStream(const AVStream* video_stream,
 
   meta->SetSampleAspectRatio({aspectRatio.num, aspectRatio.den});
 
+  const auto* parameters = video_stream->codecpar;
+  ColorSpace color;
+  color.set_primaries_from_uint8(parameters->color_primaries);
+  color.set_transfer_from_uint8(parameters->color_trc);
+  color.set_matrix_from_uint8(parameters->color_space);
+  color.set_range_from_uint8(parameters->color_range);
+  meta->SetColorSpace(color);
+  const double fps = av_q2d(video_stream->avg_frame_rate);
+  if (fps > 0 && fps <= INT32_MAX) {
+    meta->SetFrameRate(static_cast<int32_t>(fps + 0.5));
+  }
+
   int32_t profile = video_stream->codecpar->profile;
-  if (profile > 0) {
+  if (profile >= 0) {
     meta->SetCodecProfile(profile);
   }
   int32_t level = video_stream->codecpar->level;
@@ -323,6 +337,17 @@ void ExtractMetaFromVideoStream(const AVStream* video_stream,
   if (video_stream->codecpar->extradata) {
     meta->SetPrivateData(video_stream->codecpar->extradata_size,
                          video_stream->codecpar->extradata);
+  }
+  const auto* side_data = av_packet_side_data_get(
+      parameters->coded_side_data, parameters->nb_coded_side_data,
+      AV_PKT_DATA_DOVI_CONF);
+  if (side_data &&
+      side_data->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
+    const auto& dv = *reinterpret_cast<const AVDOVIDecoderConfigurationRecord*>(
+        side_data->data);
+    meta->SetMime(MEDIA_MIMETYPE_VIDEO_DOLBY_VISION);
+    meta->SetCodecProfile(dv.dv_profile);
+    meta->SetCodecLevel(dv.dv_level);
   }
 }
 

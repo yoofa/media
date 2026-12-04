@@ -180,30 +180,51 @@ TEST_F(DummyCodecFactoryTest, GetSupportedCodecs) {
   EXPECT_GT(codecs.size(), 0u);
 }
 
+TEST_F(DummyCodecFactoryTest, FormatMimeTakesPrecedenceOverCodecId) {
+  CodecConfig config;
+  config.codec_id = CodecId::AVE_CODEC_ID_HEVC;
+  EXPECT_EQ(config.GetMime(), "video/hevc");
+
+  config.format =
+      MediaMeta::CreatePtr(MediaType::VIDEO, MediaMeta::FormatType::kTrack);
+  config.format->SetMime("video/dolby-vision");
+  EXPECT_EQ(config.GetMime(), "video/dolby-vision");
+
+  config.info.mime = "video/hevc";
+  EXPECT_EQ(config.GetMime(), "video/hevc");
+}
+
 TEST_F(DummyCodecFactoryTest, CreateCodecByType) {
-  auto codec = factory_.CreateCodecByType(CodecId::AVE_CODEC_ID_H264, false);
+  auto codec = factory_.CreateCodec(CodecConfig{
+      .info = {.is_encoder = false}, .codec_id = CodecId::AVE_CODEC_ID_H264});
   EXPECT_NE(codec, nullptr);
 }
 
 TEST_F(DummyCodecFactoryTest, CreateCodecByName) {
-  auto decoder = factory_.CreateCodecByName("dummy_decoder");
+  auto decoder =
+      factory_.CreateCodec(CodecConfig{.info = {.name = "dummy_decoder"}});
   EXPECT_NE(decoder, nullptr);
 
-  auto encoder = factory_.CreateCodecByName("dummy_encoder");
+  auto encoder =
+      factory_.CreateCodec(CodecConfig{.info = {.name = "dummy_encoder"}});
   EXPECT_NE(encoder, nullptr);
 
-  auto unknown = factory_.CreateCodecByName("nonexistent");
+  auto unknown =
+      factory_.CreateCodec(CodecConfig{.info = {.name = "nonexistent"}});
   EXPECT_EQ(unknown, nullptr);
 }
 
 TEST_F(DummyCodecFactoryTest, CreateCodecByMime) {
-  auto video = factory_.CreateCodecByMime("video/dummy", false);
+  auto video = factory_.CreateCodec(
+      CodecConfig{.info = {.mime = "video/dummy", .is_encoder = false}});
   EXPECT_NE(video, nullptr);
 
-  auto audio = factory_.CreateCodecByMime("audio/dummy", true);
+  auto audio = factory_.CreateCodec(
+      CodecConfig{.info = {.mime = "audio/dummy", .is_encoder = true}});
   EXPECT_NE(audio, nullptr);
 
-  auto unknown = factory_.CreateCodecByMime("video/unknown", false);
+  auto unknown = factory_.CreateCodec(
+      CodecConfig{.info = {.mime = "video/unknown", .is_encoder = false}});
   EXPECT_EQ(unknown, nullptr);
 }
 

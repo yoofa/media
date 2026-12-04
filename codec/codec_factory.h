@@ -35,12 +35,8 @@ class CodecFactory {
 
   virtual std::vector<CodecInfo> GetSupportedCodecs() = 0;
 
-  virtual std::shared_ptr<Codec> CreateCodecByType(CodecId codec_id,
-                                                   bool encoder) = 0;
-  virtual std::shared_ptr<Codec> CreateCodecByName(const std::string& name) = 0;
-
-  virtual std::shared_ptr<Codec> CreateCodecByMime(const std::string& mime,
-                                                   bool encoder) = 0;
+  // Selects and creates an unconfigured codec using the requested format.
+  virtual std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) = 0;
 
   virtual std::string name() const = 0;
   virtual int16_t priority() const = 0;
@@ -48,8 +44,7 @@ class CodecFactory {
 
 status_t RegisterCodecFactory(std::shared_ptr<CodecFactory> factory);
 
-std::shared_ptr<Codec> CreateCodecByType(CodecId codec_id, bool encoder);
-std::shared_ptr<Codec> CreateCodecByName(std::string& name);
+std::shared_ptr<Codec> CreateCodec(const CodecConfig& config);
 
 }  // namespace media
 }  // namespace ave

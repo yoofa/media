@@ -19,7 +19,7 @@ SoftwareCodecFactory::SoftwareCodecFactory() {
 #endif
 }
 
-SoftwareCodecFactory::~SoftwareCodecFactory() {}
+SoftwareCodecFactory::~SoftwareCodecFactory() = default;
 
 std::vector<CodecInfo> SoftwareCodecFactory::GetSupportedCodecs() {
   std::vector<CodecInfo> codecs;
@@ -31,41 +31,16 @@ std::vector<CodecInfo> SoftwareCodecFactory::GetSupportedCodecs() {
   return codecs;
 }
 
-std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodecByType(CodecId codec_id,
-                                                               bool encoder) {
-  if (codec_id == CodecId::AVE_CODEC_ID_OPUS) {
-    return std::make_shared<OpusCodec>(encoder);
-  }
-  // TODO: Add logic to choose between FFmpeg and other software codecs (e.g.
-  // FDK-AAC)
-#ifdef AVE_FFMPEG_CODEC
-  if (ffmpeg_factory_) {
-    return ffmpeg_factory_->CreateCodecByType(codec_id, encoder);
-  }
-#endif
-  return nullptr;
-}
-
-std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodecByName(
-    const std::string& name) {
-#ifdef AVE_FFMPEG_CODEC
-  if (ffmpeg_factory_) {
-    return ffmpeg_factory_->CreateCodecByName(name);
-  }
-#endif
-  return nullptr;
-}
-
-std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodecByMime(
-    const std::string& mime,
-    bool encoder) {
-  // opus
-  if (mime == "audio/opus") {
-    return std::make_shared<OpusCodec>(encoder);
+std::shared_ptr<Codec> SoftwareCodecFactory::CreateCodec(
+    const CodecConfig& config) {
+  if (config.info.name.empty() &&
+      (config.codec_id == CodecId::AVE_CODEC_ID_OPUS ||
+       config.GetMime() == "audio/opus")) {
+    return std::make_shared<OpusCodec>(config.info.is_encoder);
   }
 #ifdef AVE_FFMPEG_CODEC
   if (ffmpeg_factory_) {
-    return ffmpeg_factory_->CreateCodecByMime(mime, encoder);
+    return ffmpeg_factory_->CreateCodec(config);
   }
 #endif
   return nullptr;

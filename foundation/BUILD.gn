@@ -178,6 +178,7 @@ ave_library("unittest_sources") {
   deps = [
     ":media_frame",
     ":media_source_sink",
+
     #"test:media_clock_test",
     # "test:media_meta_test",
     #  "test:media_utils_test",
@@ -197,6 +198,10 @@ executable("media_foundation_unittests") {
 
 ave_library("video_codec_constants") {
   sources = [ "video_codec_constants.h" ]
+}
+
+ave_library("android_codec_profile_level") {
+  sources = [ "android_codec_profile_level.h" ]
 }
 
 ave_library("video_bitrate_allocation") {

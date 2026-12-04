@@ -20,11 +20,7 @@ class DummyCodecFactory : public CodecFactory {
   ~DummyCodecFactory() override;
 
   std::vector<CodecInfo> GetSupportedCodecs() override;
-  std::shared_ptr<Codec> CreateCodecByType(CodecId codec_id,
-                                           bool encoder) override;
-  std::shared_ptr<Codec> CreateCodecByName(const std::string& name) override;
-  std::shared_ptr<Codec> CreateCodecByMime(const std::string& mime,
-                                           bool encoder) override;
+  std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) override;
 
   std::string name() const override { return "dummy"; }
   int16_t priority() const override { return 0; }

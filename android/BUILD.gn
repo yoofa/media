@@ -19,6 +19,7 @@ if (is_android) {
       "java/io/github/yoofa/media/AudioDevice.java",
       "java/io/github/yoofa/media/AudioSink.java",
       "java/io/github/yoofa/media/DefaultAudioSink.java",
+      "java/io/github/yoofa/media/MediaCodecListBridge.java",
       "java/io/github/yoofa/media/MediaFormat.java",
       "java/io/github/yoofa/media/VideoFrame.java",
       "java/io/github/yoofa/media/VideoRenderer.java",
@@ -30,6 +31,7 @@ if (is_android) {
     sources = [
       "java/io/github/yoofa/media/AudioDevice.java",
       "java/io/github/yoofa/media/AudioSink.java",
+      "java/io/github/yoofa/media/MediaCodecListBridge.java",
       "java/io/github/yoofa/media/MediaFormat.java",
       "java/io/github/yoofa/media/VideoFrame.java",
     ]

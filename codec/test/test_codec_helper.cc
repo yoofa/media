@@ -52,14 +52,16 @@ status_t TestCodecRunner::Init(const std::string& mime,
   is_encoder_ = is_encoder;
   format_ = format;
 
-  codec_ = factory_->CreateCodecByMime(mime, is_encoder);
+  auto config = std::make_shared<CodecConfig>();
+  config->format = format;
+  config->info.mime = mime;
+  config->info.is_encoder = is_encoder;
+  config->info.media_type = format ? format->stream_type() : MediaType::UNKNOWN;
+  codec_ = factory_->CreateCodec(*config);
   if (!codec_) {
     AVE_LOG(LS_ERROR) << "Failed to create codec for mime: " << mime;
     return ERROR_UNSUPPORTED;
   }
-
-  auto config = std::make_shared<CodecConfig>();
-  config->format = format;
 
   status_t err = codec_->Configure(config);
   if (err != OK) {

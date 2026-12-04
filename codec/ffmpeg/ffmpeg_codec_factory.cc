@@ -25,46 +25,30 @@ FFmpegCodecFactory::FFmpegCodecFactory(bool use_simple_codec) {
 }
 FFmpegCodecFactory::~FFmpegCodecFactory() = default;
 
-std::shared_ptr<Codec> FFmpegCodecFactory::CreateCodecByType(CodecId codec_id,
-                                                             bool encoder) {
-  AVCodecID ffmpeg_codec_id = ffmpeg_utils::ConvertToFFmpegCodecId(codec_id);
-  if (ffmpeg_codec_id == AV_CODEC_ID_NONE) {
-    return nullptr;
+std::shared_ptr<Codec> FFmpegCodecFactory::CreateCodec(
+    const CodecConfig& config) {
+  const AVCodec* codec = nullptr;
+  if (!config.info.name.empty()) {
+    codec = config.info.is_encoder
+                ? avcodec_find_encoder_by_name(config.info.name.c_str())
+                : avcodec_find_decoder_by_name(config.info.name.c_str());
+  } else {
+    auto codec_id = config.codec_id;
+    const auto mime = config.GetMime();
+    if (codec_id == CodecId::AVE_CODEC_ID_NONE) {
+      if (mime.empty()) {
+        return nullptr;
+      }
+      codec_id = MimeToCodecId(mime.c_str());
+    }
+    const auto id = ffmpeg_utils::ConvertToFFmpegCodecId(codec_id);
+    if (id != AV_CODEC_ID_NONE) {
+      codec = config.info.is_encoder ? avcodec_find_encoder(id)
+                                     : avcodec_find_decoder(id);
+    }
   }
-
-  const AVCodec* codec = encoder ? avcodec_find_encoder(ffmpeg_codec_id)
-                                 : avcodec_find_decoder(ffmpeg_codec_id);
-  if (!codec) {
-    return nullptr;
-  }
-
-  return std::make_shared<FFmpegCodec>(codec, encoder);
-}
-
-std::shared_ptr<Codec> FFmpegCodecFactory::CreateCodecByName(
-    const std::string& name) {
-  const AVCodec* codec = avcodec_find_decoder_by_name(name.c_str());
-  if (!codec) {
-    codec = avcodec_find_encoder_by_name(name.c_str());
-  }
-  if (!codec) {
-    return nullptr;
-  }
-
-  bool encoder = av_codec_is_encoder(codec);
-  return std::make_shared<FFmpegCodec>(codec, encoder);
-}
-
-std::shared_ptr<Codec> FFmpegCodecFactory::CreateCodecByMime(
-    const std::string& mime,
-    bool encoder) {
-  const CodecId codec_id = MimeToCodecId(mime.c_str());
-  if (codec_id == CodecId::AVE_CODEC_ID_NONE) {
-    AVE_LOG(LS_WARNING) << "FFmpegCodecFactory: unsupported mime=" << mime;
-    return nullptr;
-  }
-
-  return CreateCodecByType(codec_id, encoder);
+  return codec ? std::make_shared<FFmpegCodec>(codec, config.info.is_encoder)
+               : nullptr;
 }
 
 std::vector<CodecInfo> FFmpegCodecFactory::GetSupportedCodecs() {

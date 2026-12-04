@@ -27,7 +27,7 @@ HardwareCodecFactory::HardwareCodecFactory() {
 #endif
 }
 
-HardwareCodecFactory::~HardwareCodecFactory() {}
+HardwareCodecFactory::~HardwareCodecFactory() = default;
 
 std::vector<CodecInfo> HardwareCodecFactory::GetSupportedCodecs() {
   if (platform_factory_) {
@@ -36,47 +36,9 @@ std::vector<CodecInfo> HardwareCodecFactory::GetSupportedCodecs() {
   return {};
 }
 
-std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByType(CodecId codec_id,
-                                                               bool encoder) {
-  if (platform_factory_) {
-    auto codec = platform_factory_->CreateCodecByType(codec_id, encoder);
-    if (codec) {
-      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by type "
-                          << static_cast<int>(codec_id);
-      return codec;
-    }
-    AVE_LOG(LS_VERBOSE)
-        << "HardwareCodecFactory: platform factory failed for type "
-        << static_cast<int>(codec_id);
-  }
-  return nullptr;
-}
-
-std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByName(
-    const std::string& name) {
-  if (platform_factory_) {
-    auto codec = platform_factory_->CreateCodecByName(name);
-    if (codec) {
-      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by name: "
-                          << name;
-      return codec;
-    }
-  }
-  return nullptr;
-}
-
-std::shared_ptr<Codec> HardwareCodecFactory::CreateCodecByMime(
-    const std::string& mime,
-    bool encoder) {
-  if (platform_factory_) {
-    auto codec = platform_factory_->CreateCodecByMime(mime, encoder);
-    if (codec) {
-      AVE_LOG(LS_VERBOSE) << "HardwareCodecFactory: created codec by mime: "
-                          << mime;
-      return codec;
-    }
-  }
-  return nullptr;
+std::shared_ptr<Codec> HardwareCodecFactory::CreateCodec(
+    const CodecConfig& config) {
+  return platform_factory_ ? platform_factory_->CreateCodec(config) : nullptr;
 }
 
 }  // namespace media

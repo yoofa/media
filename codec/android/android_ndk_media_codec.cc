@@ -7,9 +7,12 @@
 
 #include "android_ndk_media_codec.h"
 
+#include "android_media_codec_list.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 #include <android/native_window.h>
@@ -376,6 +379,32 @@ AndroidNdkMediaCodec::AndroidNdkMediaCodec(const char* mime_or_name,
   }
 }
 
+AndroidNdkMediaCodec::AndroidNdkMediaCodec(std::string mime,
+                                           bool encoder,
+                                           std::vector<std::string> candidates)
+    : is_encoder_(encoder),
+      mime_(std::move(mime)),
+      candidates_(std::move(candidates)) {
+  std::reverse(candidates_.begin(), candidates_.end());
+  CreateNextCandidate();
+}
+
+bool AndroidNdkMediaCodec::CreateNextCandidate() {
+  while (!candidates_.empty()) {
+    auto name = std::move(candidates_.back());
+    candidates_.pop_back();
+    android_media_codec_ = AMediaCodec_createCodecByName(name.c_str());
+    if (android_media_codec_) {
+      AVE_LOG(LS_INFO) << "AndroidNdkMediaCodec: selected " << name << " for "
+                       << mime_;
+      return true;
+    }
+    AVE_LOG(LS_WARNING) << "AndroidNdkMediaCodec: could not create " << name
+                        << " for " << mime_;
+  }
+  return false;
+}
+
 AndroidNdkMediaCodec::~AndroidNdkMediaCodec() {
   AVE_LOG(LS_VERBOSE) << "AndroidNdkMediaCodec: destructor";
   if (android_media_codec_) {
@@ -442,53 +471,27 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
         }
       }
     } else if (mime == "video/dolby-vision") {
-      int32_t dv_profile = format->codec_profile();
-      int32_t dv_level = format->codec_level();
-
-      int32_t android_profile = -1;
-      int32_t android_level = -1;
-
-      switch (dv_profile) {
-        case 4:
-          android_profile = 8;  // DolbyVisionProfileDvheDer
-          break;
-        case 5:
-          android_profile = 16;  // DolbyVisionProfileDvheDtr
-          break;
-        case 8:
-          android_profile = 128;  // DolbyVisionProfileDvheDtb (8.1)
-          break;
-        case 9:
-          android_profile = 2;  // DolbyVisionProfileDvavPer (9.0)
-          break;
-        default:
-          break;
-      }
-
-      if (dv_level >= 1 && dv_level <= 13) {
-        android_level = 1 << (dv_level - 1);
-      }
-
-      if (android_profile != -1) {
-        if (__builtin_available(android 28, *)) {
-          AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_PROFILE,
-                                android_profile);
-          AVE_LOG(LS_VERBOSE)
-              << stream_tag
-              << " MediaMetaToAMediaFormat: Dolby Vision profile=" << dv_profile
-              << " -> android_profile=" << android_profile;
+      const int32_t profile =
+          AndroidDolbyVisionProfile(format->codec_profile());
+      const int32_t level = AndroidDolbyVisionLevel(format->codec_level());
+      if (__builtin_available(android 28, *)) {
+        if (profile > 0) {
+          AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_PROFILE, profile);
+        }
+        if (level > 0) {
+          AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_LEVEL, level);
         }
       }
-      if (android_level != -1) {
-        if (__builtin_available(android 28, *)) {
-          AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_LEVEL,
-                                android_level);
-          AVE_LOG(LS_VERBOSE)
-              << stream_tag
-              << " MediaMetaToAMediaFormat: Dolby Vision level=" << dv_level
-              << " -> android_level=" << android_level;
-        }
-      }
+    }
+
+    const auto color = format->color_space();
+    if (color.primaries() == ColorSpace::PrimaryID::kBT2020) {
+      AMediaFormat_setInt32(ndk_format, "color-standard", 6);
+    }
+    if (color.transfer() == ColorSpace::TransferID::kSMPTEST2084) {
+      AMediaFormat_setInt32(ndk_format, "color-transfer", 6);
+    } else if (color.transfer() == ColorSpace::TransferID::kARIB_STD_B67) {
+      AMediaFormat_setInt32(ndk_format, "color-transfer", 7);
     }
 
     int16_t rotation = format->rotation();
@@ -609,6 +612,37 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
 
 status_t AndroidNdkMediaCodec::Configure(
     const std::shared_ptr<CodecConfig>& config) {
+  if (!config || !config->format) {
+    return BAD_VALUE;
+  }
+
+  for (;;) {
+    const auto status = ConfigureCurrent(config);
+    if (status == OK || candidates_.empty()) {
+      return status;
+    }
+
+    // A codec can advertise support and still fail to configure. Delete it
+    // without holding mutex_ so its pending callbacks can finish.
+    AMediaCodec* failed_codec;
+    {
+      std::scoped_lock lock(mutex_);
+      failed_codec = std::exchange(android_media_codec_, nullptr);
+    }
+    if (failed_codec) {
+      AMediaCodec_delete(failed_codec);
+    }
+    {
+      std::scoped_lock lock(mutex_);
+      if (!CreateNextCandidate()) {
+        return status;
+      }
+    }
+  }
+}
+
+status_t AndroidNdkMediaCodec::ConfigureCurrent(
+    const std::shared_ptr<CodecConfig>& config) {
   std::scoped_lock lock(mutex_);
 
   if (!android_media_codec_) {
@@ -622,9 +656,12 @@ status_t AndroidNdkMediaCodec::Configure(
   }
 
   if (mime_.empty()) {
-    mime_ = config->info.mime;
+    mime_ = config->GetMime();
   }
-  media_type_ = config->info.media_type;
+  media_type_ = config->info.media_type == MediaType::UNKNOWN
+                    ? config->format->stream_type()
+                    : config->info.media_type;
+  nal_length_size_ = 0;
   AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
                       << " Configure: mime=" << mime_
                       << ", is_encoder=" << is_encoder_;
@@ -700,61 +737,11 @@ status_t AndroidNdkMediaCodec::Configure(
     AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
                       << " Configure: AMediaCodec_configure failed, status="
                       << status;
-    if (!is_encoder_ && mime_ == "video/dolby-vision") {
-      AVE_LOG(LS_WARNING) << get_media_type_log_tag(media_type_)
-                          << " Configure: Dolby Vision configure failed, "
-                             "falling back to video/hevc";
-      AMediaCodec_delete(android_media_codec_);
-      android_media_codec_ = AMediaCodec_createDecoderByType("video/hevc");
-      if (!android_media_codec_) {
-        if (surface_) {
-          ANativeWindow_release(surface_);
-          surface_ = nullptr;
-        }
-        return MapMediaStatus(status);
-      }
-      mime_ = "video/hevc";
-
-      if (__builtin_available(android 28, *)) {
-        AMediaCodecOnAsyncNotifyCallback async_cb{};
-        async_cb.onAsyncInputAvailable = OnAsyncInputAvailable;
-        async_cb.onAsyncOutputAvailable = OnAsyncOutputAvailable;
-        async_cb.onAsyncFormatChanged = OnAsyncFormatChanged;
-        async_cb.onAsyncError = OnAsyncError;
-        AMediaCodec_setAsyncNotifyCallback(android_media_codec_, async_cb,
-                                           this);
-      }
-
-      AMediaFormat* hevc_format = MediaMetaToAMediaFormat(config->format);
-      if (!hevc_format) {
-        if (surface_) {
-          ANativeWindow_release(surface_);
-          surface_ = nullptr;
-        }
-        return UNKNOWN_ERROR;
-      }
-      status = AMediaCodec_configure(android_media_codec_, hevc_format, surface,
-                                     nullptr, 0);
-      AMediaFormat_delete(hevc_format);
-      if (status != AMEDIA_OK) {
-        AVE_LOG(LS_ERROR)
-            << get_media_type_log_tag(media_type_)
-            << " Configure: HEVC fallback configure failed, status=" << status;
-        if (surface_) {
-          ANativeWindow_release(surface_);
-          surface_ = nullptr;
-        }
-        return MapMediaStatus(status);
-      }
-      AVE_LOG(LS_INFO) << get_media_type_log_tag(media_type_)
-                       << " Configure: HEVC fallback configure succeeded!";
-    } else {
-      if (surface_) {
-        ANativeWindow_release(surface_);
-        surface_ = nullptr;
-      }
-      return MapMediaStatus(status);
+    if (surface_) {
+      ANativeWindow_release(surface_);
+      surface_ = nullptr;
     }
+    return MapMediaStatus(status);
   }
 
   // Initialize output format from input config as fallback

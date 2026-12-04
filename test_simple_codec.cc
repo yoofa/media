@@ -57,13 +57,6 @@ int main(int argc, char** argv) {
   auto factory = std::make_shared<FFmpegCodecFactory>(true);
   RegisterCodecFactory(factory);
 
-  // Create decoder
-  auto codec = CreateCodecByType(CodecId::AVE_CODEC_ID_AAC, false);
-  if (!codec) {
-    std::cout << "Failed to create decoder" << std::endl;
-    return 1;
-  }
-
   // Configure
   auto config = std::make_shared<CodecConfig>();
   auto format = std::make_shared<MediaMeta>();
@@ -71,7 +64,8 @@ int main(int argc, char** argv) {
   format->SetStreamType(MediaType::AUDIO);
   config->format = format;
 
-  if (codec->Configure(config) != OK) {
+  auto codec = CreateCodec(*config);
+  if (!codec || codec->Configure(config) != OK) {
     std::cout << "Failed to configure" << std::endl;
     return 1;
   }

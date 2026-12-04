@@ -39,6 +39,7 @@ ave_library("codec_interface") {
     "./codec.h",
     "./codec_factory.h",
   ]
+  public_deps = [ ":codec_id" ]
 }
 
 ave_library("codec_factory") {

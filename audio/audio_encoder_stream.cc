@@ -32,7 +32,10 @@ AudioEncoderStream::AudioEncoderStream(const Config& config)
     AVE_LOG(LS_ERROR) << "AudioEncoderStream requires an encoder config";
     return;
   }
-  encoder_ = CreateCodecByType(config_.codec_id, true);
+  auto codec_config = std::make_shared<CodecConfig>(*config_.encoder_config);
+  codec_config->codec_id = config_.codec_id;
+  codec_config->info.is_encoder = true;
+  encoder_ = CreateCodec(*codec_config);
   if (encoder_ == nullptr && config_.codec_id == CodecId::AVE_CODEC_ID_OPUS) {
     encoder_ = std::make_shared<OpusCodec>(true);
   }
@@ -41,7 +44,7 @@ AudioEncoderStream::AudioEncoderStream(const Config& config)
     return;
   }
   if (encoder_->SetCallback(this) != OK ||
-      encoder_->Configure(config_.encoder_config) != OK) {
+      encoder_->Configure(codec_config) != OK) {
     AVE_LOG(LS_ERROR) << "Failed to configure audio encoder";
     encoder_->Release();
     encoder_.reset();

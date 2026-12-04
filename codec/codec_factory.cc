@@ -28,20 +28,9 @@ status_t RegisterCodecFactory(std::shared_ptr<CodecFactory> factory) {
   return OK;
 }
 
-std::shared_ptr<Codec> CreateCodecByType(CodecId codec_id, bool encoder) {
-  for (auto factory : gCodecFactories) {
-    auto codec = factory->CreateCodecByType(codec_id, encoder);
-    if (codec) {
-      return codec;
-    }
-  }
-  return nullptr;
-}
-
-std::shared_ptr<Codec> CreateCodecByName(std::string& name) {
-  for (auto factory : gCodecFactories) {
-    auto codec = factory->CreateCodecByName(name);
-    if (codec) {
+std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) {
+  for (const auto& factory : gCodecFactories) {
+    if (auto codec = factory->CreateCodec(config)) {
       return codec;
     }
   }
