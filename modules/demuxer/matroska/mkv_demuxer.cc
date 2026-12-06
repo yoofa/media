@@ -336,7 +336,7 @@ status_t MkvDemuxer::Init() {
               mime = "audio/mpeg";
             } else if (codec_str == "A_VORBIS") {
               codec_id = media::CodecId::AVE_CODEC_ID_VORBIS;
-              mime = "audio/x-vorbis";
+              mime = media::MEDIA_MIMETYPE_AUDIO_VORBIS;
             } else if (codec_str == "A_OPUS") {
               codec_id = media::CodecId::AVE_CODEC_ID_OPUS;
               mime = "audio/opus";
@@ -549,6 +549,17 @@ status_t MkvDemuxer::Init() {
                 }
               }
             } else if (media_type == MediaType::AUDIO) {
+              if (codec_id == media::CodecId::AVE_CODEC_ID_OPUS) {
+                auto& info = meta->track_info()->audio();
+                if (auto* delay = static_cast<KaxCodecDelay*>(
+                        entry->FindFirstElt(EBML_INFO(KaxCodecDelay)))) {
+                  info.codec_delay_ns = delay->GetValue();
+                }
+                if (auto* preroll = static_cast<KaxSeekPreRoll*>(
+                        entry->FindFirstElt(EBML_INFO(KaxSeekPreRoll)))) {
+                  info.seek_preroll_ns = preroll->GetValue();
+                }
+              }
               // Audio parameters
               auto* audio = static_cast<KaxTrackAudio*>(
                   entry->FindFirstElt(EBML_INFO(KaxTrackAudio)));

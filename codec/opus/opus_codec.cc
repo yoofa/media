@@ -228,6 +228,20 @@ void OpusCodec::ProcessInput(size_t index) {
         } else {
           auto pcm_bytes = decoded_samples * channels_ * sizeof(opus_int16);
           output_buffer->SetRange(0, pcm_bytes);
+          auto& output_format = output_buffer->format();
+          if (!output_format) {
+            output_format = MediaMeta::CreatePtr(
+                MediaType::AUDIO, MediaMeta::FormatType::kSample);
+          }
+          const auto& input_format = buffer->format();
+          output_format->SetCodec(CodecId::AVE_CODEC_ID_PCM_S16LE)
+              .SetSampleRate(sample_rate_)
+              .SetChannelLayout(GuessChannelLayout(channels_))
+              .SetBitsPerSample(16)
+              .SetSamplesPerChannel(decoded_samples)
+              .SetPts(input_format ? input_format->pts()
+                                   : base::Timestamp::MinusInfinity())
+              .SetEos(input_format && input_format->eos());
           if (!is_plc) {
             AVE_LOG(LS_VERBOSE)
                 << "Decoded " << opus_size << " bytes to " << decoded_samples

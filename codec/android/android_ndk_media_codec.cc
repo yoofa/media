@@ -10,8 +10,11 @@
 #include "android_media_codec_list.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -41,6 +44,64 @@ namespace {
 // capacity for all audio decoders.
 constexpr int32_t kDefaultAudioMaxInputSize = 256 * 1024;
 constexpr char kMaxInputSizeKey[] = "max-input-size";
+
+bool SetVorbisCsd(AMediaFormat* format, std::span<const uint8_t> data) {
+  // Xiph lacing stores three packets and encodes the first two packet sizes.
+  if (data.empty() || data.front() != 2) {
+    return false;
+  }
+  const size_t data_size = data.size();
+  data = data.subspan(1);
+  std::array<size_t, 2> sizes = {};
+  for (auto& size : sizes) {
+    uint8_t lace;
+    do {
+      if (data.empty() || data.front() > data_size - size) {
+        return false;
+      }
+      lace = data.front();
+      size += lace;
+      data = data.subspan(1);
+    } while (lace == 255);
+    if (size < 7) {
+      return false;
+    }
+  }
+  if (sizes[0] > data.size() || sizes[1] > data.size() - sizes[0] ||
+      data.size() - sizes[0] - sizes[1] < 7) {
+    return false;
+  }
+  const auto comment = data.subspan(sizes[0], sizes[1]);
+  const auto setup = data.subspan(sizes[0] + sizes[1]);
+  if (std::memcmp(data.data(), "\x01vorbis", 7) != 0 ||
+      std::memcmp(comment.data(), "\x03vorbis", 7) != 0 ||
+      std::memcmp(setup.data(), "\x05vorbis", 7) != 0) {
+    return false;
+  }
+  AMediaFormat_setBuffer(format, "csd-0", data.data(), sizes[0]);
+  AMediaFormat_setBuffer(format, "csd-1", setup.data(), setup.size());
+  return true;
+}
+
+bool SetOpusCsd(AMediaFormat* format,
+                std::span<const uint8_t> header,
+                const AudioTrackInfo& info) {
+  constexpr uint64_t kOpusSampleRate = 48000;
+  constexpr uint64_t kNanosPerSecond = 1000000000;
+  constexpr uint64_t kDefaultSeekPrerollNs = 80000000;
+  if (header.size() < 19 || std::memcmp(header.data(), "OpusHead", 8) != 0) {
+    return false;
+  }
+  const uint64_t pre_skip = header[10] | (header[11] << 8);
+  const uint64_t codec_delay = info.codec_delay_ns.value_or(
+      pre_skip * kNanosPerSecond / kOpusSampleRate);
+  const uint64_t seek_preroll =
+      info.seek_preroll_ns.value_or(kDefaultSeekPrerollNs);
+  AMediaFormat_setBuffer(format, "csd-0", header.data(), header.size());
+  AMediaFormat_setBuffer(format, "csd-1", &codec_delay, sizeof(codec_delay));
+  AMediaFormat_setBuffer(format, "csd-2", &seek_preroll, sizeof(seek_preroll));
+  return true;
+}
 
 #if defined(__ANDROID__)
 constexpr char kDebugVideoDumpPath[] =
@@ -540,7 +601,25 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
   //   csd-1 = 00 00 00 01 + PPS NALU
   // For HEVC, similarly convert hvcC to Annex B with all parameter sets.
   auto csd = format->private_data();
-  if (csd && csd->size() > 0) {
+  if (!is_encoder_ && (mime == MEDIA_MIMETYPE_AUDIO_VORBIS ||
+                       mime == MEDIA_MIMETYPE_AUDIO_OPUS)) {
+    const auto data = csd ? std::span<const uint8_t>(csd->data(), csd->size())
+                          : std::span<const uint8_t>();
+    bool valid;
+    if (mime == MEDIA_MIMETYPE_AUDIO_VORBIS) {
+      valid = SetVorbisCsd(ndk_format, data);
+    } else {
+      const auto* track = format->track_info();
+      valid = track && track->track_type == MediaType::AUDIO &&
+              SetOpusCsd(ndk_format, data, track->audio());
+    }
+    if (!valid) {
+      AVE_LOG(LS_ERROR) << stream_tag << " Invalid codec-specific data for "
+                        << mime;
+      AMediaFormat_delete(ndk_format);
+      return nullptr;
+    }
+  } else if (csd && csd->size() > 0) {
     const auto* csd_data = static_cast<const uint8_t*>(csd->data());
     size_t csd_size = csd->size();
 
@@ -595,6 +674,25 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
             << stream_tag
             << " MediaMetaToAMediaFormat: HVCC parse failed, passing raw CSD";
         AMediaFormat_setBuffer(ndk_format, "csd-0", csd->data(), csd->size());
+      }
+    } else if (mime == MEDIA_MIMETYPE_AUDIO_FLAC) {
+      constexpr size_t kStreamInfoSize = 34;
+      // FFmpeg provides raw STREAMINFO. MP4 dfLa includes the block header.
+      // MediaCodec expects the FLAC marker followed by a metadata block.
+      if (csd_size >= 4 + kStreamInfoSize && (csd_data[0] & 0x7f) == 0 &&
+          csd_data[1] == 0 && csd_data[2] == 0 &&
+          csd_data[3] == kStreamInfoSize) {
+        csd_data += 4;
+        csd_size = kStreamInfoSize;
+      }
+      if (csd_size == kStreamInfoSize) {
+        std::array<uint8_t, 8 + kStreamInfoSize> flac_csd = {
+            'f', 'L', 'a', 'C', 0x80, 0, 0, kStreamInfoSize};
+        std::copy_n(csd_data, kStreamInfoSize, flac_csd.begin() + 8);
+        AMediaFormat_setBuffer(ndk_format, "csd-0", flac_csd.data(),
+                               flac_csd.size());
+      } else {
+        AMediaFormat_setBuffer(ndk_format, "csd-0", csd_data, csd_size);
       }
     } else {
       // Audio (AudioSpecificConfig) or already Annex B — pass through as-is
@@ -1147,6 +1245,19 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
   uint32_t flags = 0;
   if (input_buffer->format() && input_buffer->format()->eos()) {
     flags = AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
+  }
+
+  if (!is_encoder_ && mime_ == MEDIA_MIMETYPE_AUDIO_VORBIS && size > 0) {
+    // Android Vorbis decoders read a native-order valid sample count suffix.
+    constexpr int32_t kUnknownValidSamples = -1;
+    const size_t capacity = input_buffer->capacity();
+    if (offset > capacity || size > capacity - offset ||
+        sizeof(kUnknownValidSamples) > capacity - offset - size) {
+      return BAD_VALUE;
+    }
+    std::memcpy(input_buffer->data() + offset + size, &kUnknownValidSamples,
+                sizeof(kUnknownValidSamples));
+    size += sizeof(kUnknownValidSamples);
   }
 
   // Convert AVCC (4-byte NAL length prefix) → Annex B (start code) in-place.

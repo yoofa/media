@@ -908,14 +908,23 @@ status_t MovieParser::ParseAudioSampleEntry(off64_t offset,
         }
       }
     } else if (child.type == FOURCC_dOps) {
-      // Opus codec-specific
-      off64_t dops_size = child.data_size();
-      if (dops_size > 0 && dops_size < 1024 * 1024) {
-        std::vector<uint8_t> dops_data(dops_size);
-        if (data_source_->ReadAt(child.data_offset(), dops_data.data(),
-                                 dops_size) == dops_size) {
-          track->meta->SetPrivateData(static_cast<uint32_t>(dops_size),
-                                      dops_data.data());
+      // Normalize the MP4 big-endian fields to the Opus identification header.
+      constexpr size_t kMagicSize = 8;
+      const off64_t dops_size = child.data_size();
+      if (dops_size >= 11 && dops_size <= 13 + 255) {
+        std::vector<uint8_t> header(kMagicSize + dops_size);
+        uint8_t* fields = header.data() + kMagicSize;
+        if (data_source_->ReadAt(child.data_offset(), fields, dops_size) ==
+                dops_size &&
+            fields[0] == 0 && fields[1] != 0 &&
+            dops_size == (fields[10] == 0 ? 11 : 13 + fields[1])) {
+          std::memcpy(header.data(), "OpusHead", kMagicSize);
+          fields[0] = 1;
+          std::swap(fields[2], fields[3]);  // Pre-skip.
+          std::swap(fields[4], fields[7]);  // Input sample rate.
+          std::swap(fields[5], fields[6]);
+          std::swap(fields[8], fields[9]);  // Output gain.
+          track->meta->SetPrivateData(header.size(), header.data());
         }
       }
     } else if (child.type == FOURCC_dfLa) {

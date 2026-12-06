@@ -87,6 +87,15 @@ CodecId ConvertToAVECodecId(AVCodecID ffmpeg_codec_id) {
     case AV_CODEC_ID_MP3: {
       return CodecId::AVE_CODEC_ID_MP3;
     }
+    case AV_CODEC_ID_VORBIS: {
+      return CodecId::AVE_CODEC_ID_VORBIS;
+    }
+    case AV_CODEC_ID_OPUS: {
+      return CodecId::AVE_CODEC_ID_OPUS;
+    }
+    case AV_CODEC_ID_FLAC: {
+      return CodecId::AVE_CODEC_ID_FLAC;
+    }
     case AV_CODEC_ID_AAC: {
       return CodecId::AVE_CODEC_ID_AAC;
     }
@@ -139,6 +148,15 @@ AVCodecID ConvertToFFmpegCodecId(CodecId codec_id) {
     }
     case CodecId::AVE_CODEC_ID_MP3: {
       return AV_CODEC_ID_MP3;
+    }
+    case CodecId::AVE_CODEC_ID_VORBIS: {
+      return AV_CODEC_ID_VORBIS;
+    }
+    case CodecId::AVE_CODEC_ID_OPUS: {
+      return AV_CODEC_ID_OPUS;
+    }
+    case CodecId::AVE_CODEC_ID_FLAC: {
+      return AV_CODEC_ID_FLAC;
     }
     case CodecId::AVE_CODEC_ID_AAC: {
       return AV_CODEC_ID_AAC;
@@ -283,6 +301,19 @@ void ExtractMetaFromAudioStream(const AVStream* audio_stream,
   if (audio_stream->codecpar->extradata) {
     meta->SetPrivateData(audio_stream->codecpar->extradata_size,
                          audio_stream->codecpar->extradata);
+  }
+  if (audio_stream->codecpar->codec_id == AV_CODEC_ID_OPUS) {
+    constexpr uint64_t kOpusSampleRate = 48000;
+    constexpr uint64_t kNanosPerSecond = 1000000000;
+    auto& info = meta->track_info()->audio();
+    if (audio_stream->codecpar->initial_padding > 0) {
+      info.codec_delay_ns = audio_stream->codecpar->initial_padding *
+                            kNanosPerSecond / kOpusSampleRate;
+    }
+    if (audio_stream->codecpar->seek_preroll > 0) {
+      info.seek_preroll_ns = audio_stream->codecpar->seek_preroll *
+                             kNanosPerSecond / kOpusSampleRate;
+    }
   }
 }
 

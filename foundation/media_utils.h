@@ -10,6 +10,7 @@
 
 #include <sys/types.h>
 
+#include <optional>
 #include <variant>
 
 #include "base/buffer.h"
@@ -145,6 +146,9 @@ struct AudioTrackInfo {
   ChannelLayout channel_layout = CHANNEL_LAYOUT_NONE;
   int64_t samples_per_channel = -1;
   int16_t bits_per_sample = -1;
+
+  std::optional<uint64_t> codec_delay_ns;
+  std::optional<uint64_t> seek_preroll_ns;
 
   std::shared_ptr<base::Buffer> private_data;
 };
