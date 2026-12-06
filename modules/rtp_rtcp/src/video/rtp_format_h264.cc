@@ -81,7 +81,7 @@ bool RtpPacketizerH264::GeneratePackets(
         ++i;
         break;
       case H264PacketizationMode::NonInterleaved:
-        int32_t fragment_len = input_fragments_[i].size();
+        auto fragment_len = static_cast<int32_t>(input_fragments_[i].size());
         int32_t single_packet_capacity = limits_.max_payload_len;
         if (input_fragments_.size() == 1) {
           single_packet_capacity -= limits_.single_packet_reduction_len;
@@ -136,7 +136,8 @@ bool RtpPacketizerH264::PacketizeFuA(size_t fragment_index) {
   size_t payload_left = fragment.size() - kNalHeaderSize;
   int32_t offset = kNalHeaderSize;
 
-  std::vector<int32_t> payload_sizes = SplitAboutEqually(payload_left, limits);
+  std::vector<int32_t> payload_sizes =
+      SplitAboutEqually(static_cast<int32_t>(payload_left), limits);
   if (payload_sizes.empty()) {
     return false;
   }
@@ -177,9 +178,8 @@ size_t RtpPacketizerH264::PacketizeStapA(size_t fragment_index) {
     }
     if (has_last_fragment) {
       return fragment_size + limits_.last_packet_reduction_len;
-    } else {
-      return fragment_size;
     }
+    return fragment_size;
   };
   while (payload_size_left >= payload_size_needed()) {
     AVE_CHECK_GT(fragment.size(), 0u);

@@ -153,9 +153,9 @@ class TSParser {
                     unsigned random_access_indicator,
                     SyncEvent* event);
 
-  status_t ParseAdaptationField(BitReader* br,
-                                unsigned pid,
-                                unsigned* random_access_indicator);
+  static status_t ParseAdaptationField(BitReader* br,
+                                       unsigned pid,
+                                       unsigned* random_access_indicator);
 
   status_t ParseTS(BitReader* br, SyncEvent* event);
 

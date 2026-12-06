@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -90,13 +91,13 @@ class RTCPSender::PacketSender {
   // Appends a packet to pending compound packet.
   // Sends rtcp packet if buffer is full and resets the buffer.
   void AppendPacket(const rtcp::RtcpPacket& packet) {
-    packet.Create(buffer_, &index_, max_packet_size_, callback_);
+    packet.Create(buffer_.data(), &index_, max_packet_size_, callback_);
   }
 
   // Sends pending rtcp packet.
   void Send() {
     if (index_ > 0) {
-      callback_(std::span<const uint8_t>(buffer_, index_));
+      callback_(std::span<const uint8_t>(buffer_.data(), index_));
       index_ = 0;
     }
   }
@@ -105,7 +106,7 @@ class RTCPSender::PacketSender {
   const rtcp::RtcpPacket::PacketReadyCallback callback_;
   const size_t max_packet_size_;
   size_t index_ = 0;
-  uint8_t buffer_[IP_PACKET_SIZE]{};
+  std::array<uint8_t, IP_PACKET_SIZE> buffer_{};
 };
 
 RTCPSender::FeedbackState::FeedbackState()
@@ -680,7 +681,7 @@ TimeDelta RTCPSender::ComputeTimeUntilNextReport(DataRate send_bitrate) {
                             report_interval_);
   }
 
-  int32_t min_interval_int = base::checked_cast<int32_t>(min_interval.ms());
+  auto min_interval_int = base::checked_cast<int32_t>(min_interval.ms());
   TimeDelta time_to_next = TimeDelta::Millis(
       random_.Rand(min_interval_int * 1 / 2, min_interval_int * 3 / 2));
 

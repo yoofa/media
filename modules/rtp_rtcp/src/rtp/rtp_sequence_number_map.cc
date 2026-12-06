@@ -61,7 +61,8 @@ void RtpSequenceNumberMap::InsertPacket(uint16_t sequence_number, Info info) {
     // Pare down the container so that inserting some additional elements
     // would not exceed the maximum size.
     const size_t new_size = 3 * max_entries_ / 4;
-    erase_to = std::next(erase_to, max_entries_ - new_size);
+    erase_to = std::next(erase_to,
+                         static_cast<std::ptrdiff_t>(max_entries_ - new_size));
   }
 
   // It is guaranteed that `associations_` can be split into two partitions,
@@ -116,12 +117,12 @@ std::optional<RtpSequenceNumberMap::Info> RtpSequenceNumberMap::Get(
   const uint16_t offset =
       static_cast<uint16_t>(0) - associations_.front().sequence_number;
 
-  auto cmp = [offset](const Association& a, uint16_t sequence_number) {
-    return static_cast<uint16_t>(a.sequence_number + offset) <
-           static_cast<uint16_t>(sequence_number + offset);
+  auto cmp = [offset](uint16_t lhs, uint16_t rhs) {
+    return static_cast<uint16_t>(lhs + offset) <
+           static_cast<uint16_t>(rhs + offset);
   };
-  const auto elem = std::lower_bound(associations_.begin(), associations_.end(),
-                                     sequence_number, cmp);
+  const auto elem = std::ranges::lower_bound(
+      associations_, sequence_number, cmp, &Association::sequence_number);
 
   return elem != associations_.end() && elem->sequence_number == sequence_number
              ? std::optional<Info>(elem->info)

@@ -9,9 +9,10 @@
  */
 
 #include "media/modules/rtp_rtcp/api/rtp_header_extension_map.h"
-#include <span>
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <utility>
 
 #include "base/checks.h"
@@ -29,7 +30,7 @@ struct ExtensionInfo {
 };
 
 // List of known extensions
-constexpr ExtensionInfo kExtensions[] = {
+constexpr auto kExtensions = std::to_array<ExtensionInfo>({
     {.type = kRtpExtensionTransmissionTimeOffset,
      .uri = RtpExtension::kTimestampOffsetUri},
     {.type = kRtpExtensionAudioLevel, .uri = RtpExtension::kAudioLevelUri},
@@ -64,7 +65,7 @@ constexpr ExtensionInfo kExtensions[] = {
      .uri = RtpExtension::kVideoFrameTrackingIdUri},
     {.type = kRtpExtensionCorruptionDetection,
      .uri = RtpExtension::kCorruptionDetectionUri},
-};
+});
 
 }  // namespace
 

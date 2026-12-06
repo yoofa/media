@@ -166,8 +166,9 @@ std::optional<H265PpsParser::PpsState> H265PpsParser::ParseInternal(
     uint32_t num_tile_rows_minus1 = reader.ReadExponentialGolomb();
     IN_RANGE_OR_RETURN_NULL(num_tile_rows_minus1, 0,
                             sps->pic_height_in_ctbs_y - 1);
-    TRUE_OR_RETURN((num_tile_columns_minus1 != 0) ||
-                   (num_tile_rows_minus1 != 0));
+    const bool has_multiple_tiles =
+        (num_tile_columns_minus1 != 0) || (num_tile_rows_minus1 != 0);
+    TRUE_OR_RETURN(has_multiple_tiles);
     TRUE_OR_RETURN(num_tile_rows_minus1 < kMaxNumTileRowHeight);
     // uniform_spacing_flag: u(1)
     bool uniform_spacing_flag = reader.Read<bool>();

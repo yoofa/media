@@ -40,7 +40,7 @@ status_t OpusCodec::OnConfigure(const std::shared_ptr<CodecConfig>& config) {
     return INVALID_OPERATION;
   }
 
-  sample_rate_ = format->sample_rate();
+  sample_rate_ = static_cast<int32_t>(format->sample_rate());
   if (sample_rate_ <= 0) {
     sample_rate_ = 48000;  // Default to 48kHz
   }
@@ -146,7 +146,8 @@ void OpusCodec::ProcessInput(size_t index) {
     if (is_encoder_) {
       // Encoding: PCM to Opus
       const auto* pcm = reinterpret_cast<const opus_int16*>(buffer->data());
-      int pcm_samples = buffer->size() / (channels_ * sizeof(opus_int16));
+      auto pcm_samples =
+          static_cast<int>(buffer->size() / (channels_ * sizeof(opus_int16)));
 
       // Opus requires exact frame size
       if (pcm_samples != frame_size_) {

@@ -32,24 +32,22 @@ constexpr int64_t kMaxEncoded = (1 << (kFieldValueSize * 8)) - 1;
 
 class DataRateSerializer {
  public:
-  DataRateSerializer(
-      uint8_t id,
-      std::function<DataRate*(NetworkStateEstimate*)> field_getter)
-      : id_(id), field_getter_(std::move(field_getter)) {}
+  DataRateSerializer(uint8_t id, DataRate NetworkStateEstimate::* field)
+      : id_(id), field_(field) {}
 
   uint8_t id() const { return id_; }
 
   void Read(const uint8_t* src, NetworkStateEstimate* target) const {
     int64_t scaled = ByteReader<uint32_t, kFieldValueSize>::ReadBigEndian(src);
     if (scaled == kMaxEncoded) {
-      *field_getter_(target) = DataRate::PlusInfinity();
+      target->*field_ = DataRate::PlusInfinity();
     } else {
-      *field_getter_(target) = kDataRateResolution * scaled;
+      target->*field_ = kDataRateResolution * scaled;
     }
   }
 
   bool Write(const NetworkStateEstimate& src, uint8_t* target) const {
-    auto value = *field_getter_(const_cast<NetworkStateEstimate*>(&src));
+    const DataRate value = src.*field_;
     if (value.IsMinusInfinity()) {
       AVE_LOG(LS_WARNING) << "Trying to serialize MinusInfinity";
       return false;
@@ -59,7 +57,7 @@ class DataRateSerializer {
     if (value.IsPlusInfinity()) {
       scaled = kMaxEncoded;
     } else {
-      scaled = value / kDataRateResolution;
+      scaled = static_cast<int64_t>(value / kDataRateResolution);
       if (scaled >= kMaxEncoded) {
         scaled = kMaxEncoded;
         AVE_LOG(LS_WARNING) << ToString(value) << " is larger than max ("
@@ -73,7 +71,7 @@ class DataRateSerializer {
 
  private:
   const uint8_t id_;
-  const std::function<DataRate*(NetworkStateEstimate*)> field_getter_;
+  DataRate NetworkStateEstimate::* const field_;
 };
 
 class RemoteEstimateSerializerImpl : public RemoteEstimateSerializer {
@@ -122,8 +120,8 @@ class RemoteEstimateSerializerImpl : public RemoteEstimateSerializer {
 const RemoteEstimateSerializer* GetRemoteEstimateSerializer() {
   using E = NetworkStateEstimate;
   static auto* serializer = new RemoteEstimateSerializerImpl({
-      {1, [](E* e) { return &e->link_capacity_lower; }},
-      {2, [](E* e) { return &e->link_capacity_upper; }},
+      {1, &E::link_capacity_lower},
+      {2, &E::link_capacity_upper},
   });
   return serializer;
 }

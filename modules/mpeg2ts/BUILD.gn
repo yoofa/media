@@ -20,6 +20,8 @@ source_set("mpeg2ts") {
   public_configs = [ ":mpeg2ts_config" ]
 
   deps = [
+    "../../audio:audio_channel_layout",
+    "../../foundation:aac_util",
     "../../foundation:avc_util",
     "../../foundation:bit_reader",
     "../../foundation:handler",

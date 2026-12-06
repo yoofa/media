@@ -6,9 +6,10 @@
  */
 
 #include "media/modules/rtp_rtcp/src/rtp/rtp_packet_to_send.h"
-#include <span>
 
+#include <array>
 #include <cstdint>
+#include <span>
 
 #include "media/modules/rtp_rtcp/api/rtp_rtcp_defines.h"
 #include "media/modules/rtp_rtcp/src/rtp/rtp_header_extensions.h"
@@ -52,11 +53,11 @@ void RtpPacketToSend::set_packetization_finish_time(base::Timestamp time) {
 
   // Write the delta to the VideoTimingExtension at the packetization finish
   // offset.
-  uint8_t buffer[2];
-  ByteWriter<uint16_t>::WriteBigEndian(buffer, delta_ms_u16);
+  std::array<uint8_t, 2> buffer{};
+  ByteWriter<uint16_t>::WriteBigEndian(buffer.data(), delta_ms_u16);
   UpdateExtensionData(RTPExtensionType::kRtpExtensionVideoTiming,
                       VideoTimingExtension::kPacketizationFinishDeltaOffset,
-                      std::span<const uint8_t>(buffer, sizeof(buffer)));
+                      buffer);
 }
 
 }  // namespace rtp_rtcp

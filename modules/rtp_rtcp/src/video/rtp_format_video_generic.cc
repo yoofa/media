@@ -34,15 +34,17 @@ RtpPacketizerGeneric::RtpPacketizerGeneric(
     : remaining_payload_(payload) {
   BuildHeader(rtp_video_header);
 
-  limits.max_payload_len -= header_size_;
-  payload_sizes_ = SplitAboutEqually(payload.size(), limits);
+  limits.max_payload_len -= static_cast<int32_t>(header_size_);
+  payload_sizes_ =
+      SplitAboutEqually(static_cast<int32_t>(payload.size()), limits);
   current_packet_ = payload_sizes_.begin();
 }
 
 RtpPacketizerGeneric::RtpPacketizerGeneric(std::span<const uint8_t> payload,
                                            PayloadSizeLimits limits)
     : header_size_(0), remaining_payload_(payload) {
-  payload_sizes_ = SplitAboutEqually(payload.size(), limits);
+  payload_sizes_ =
+      SplitAboutEqually(static_cast<int32_t>(payload.size()), limits);
   current_packet_ = payload_sizes_.begin();
 }
 

@@ -41,7 +41,8 @@ std::optional<AbsoluteCaptureTime> AbsoluteCaptureTimeSender::OnSendPacket(
     uint32_t rtp_clock_frequency,
     uint64_t absolute_capture_timestamp,
     std::optional<int64_t> estimated_capture_clock_offset) {
-  return OnSendPacket(source, rtp_timestamp, rtp_clock_frequency,
+  return OnSendPacket(source, rtp_timestamp,
+                      static_cast<int32_t>(rtp_clock_frequency),
                       base::NtpTime(absolute_capture_timestamp),
                       estimated_capture_clock_offset, /*force=*/false);
 }

@@ -7,6 +7,7 @@
 
 #include "media/codec/codec_id.h"
 
+#include <array>
 #include <cstring>
 
 #include "test/gtest.h"
@@ -60,7 +61,7 @@ TEST(CodecIdTest, CodecIdToMimeUnknown) {
 
 TEST(CodecIdTest, RoundTripConversion) {
   // Video codecs
-  CodecId video_ids[] = {
+  constexpr std::array<CodecId, 8> video_ids = {
       CodecId::AVE_CODEC_ID_H264, CodecId::AVE_CODEC_ID_HEVC,
       CodecId::AVE_CODEC_ID_VP8,  CodecId::AVE_CODEC_ID_VP9,
       CodecId::AVE_CODEC_ID_AV1,  CodecId::AVE_CODEC_ID_MPEG4,
@@ -76,7 +77,7 @@ TEST(CodecIdTest, RoundTripConversion) {
   }
 
   // Audio codecs
-  CodecId audio_ids[] = {
+  constexpr std::array<CodecId, 7> audio_ids = {
       CodecId::AVE_CODEC_ID_AAC,    CodecId::AVE_CODEC_ID_MP3,
       CodecId::AVE_CODEC_ID_OPUS,   CodecId::AVE_CODEC_ID_FLAC,
       CodecId::AVE_CODEC_ID_VORBIS, CodecId::AVE_CODEC_ID_AMR_NB,

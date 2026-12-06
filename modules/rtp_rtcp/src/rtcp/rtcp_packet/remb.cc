@@ -73,7 +73,7 @@ bool Remb::Parse(const CommonHeader& packet) {
   uint8_t exponent = payload[13] >> 2;
   uint64_t mantissa = (static_cast<uint32_t>(payload[13] & 0x03) << 16) |
                       ByteReader<uint16_t>::ReadBigEndian(&payload[14]);
-  bitrate_bps_ = (mantissa << exponent);
+  bitrate_bps_ = static_cast<int64_t>(mantissa << exponent);
   bool shift_overflow =
       (static_cast<uint64_t>(bitrate_bps_) >> exponent) != mantissa;
   if (bitrate_bps_ < 0 || shift_overflow) {

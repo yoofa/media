@@ -84,6 +84,7 @@ TEST_F(MediaClockTest, PlaybackRateControl) {
   EXPECT_FLOAT_EQ(0.0f, media_clock_->GetPlaybackRate());
 
   // 测试负速率(应该被拒绝)
+  // NOLINTNEXTLINE(cppcoreguidelines-avoid-goto,modernize-use-std-print)
   EXPECT_DEATH(media_clock_->SetPlaybackRate(-1.0f), "");
 }
 
@@ -236,8 +237,10 @@ TEST_F(MediaClockTest, CallbackNotification) {
 // 测试边界条件
 TEST_F(MediaClockTest, EdgeCases) {
   // 测试无效参数
+  // NOLINTBEGIN(cppcoreguidelines-avoid-goto,modernize-use-std-print)
   EXPECT_DEATH(media_clock_->GetMediaTime(0, nullptr), "");
   EXPECT_DEATH(media_clock_->GetRealTimeFor(0, nullptr), "");
+  // NOLINTEND(cppcoreguidelines-avoid-goto,modernize-use-std-print)
 
   // 测试极限值
   media_clock_->UpdateAnchor(INT64_MAX - 1000000, INT64_MAX - 2000000);

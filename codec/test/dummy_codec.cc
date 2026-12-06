@@ -7,6 +7,8 @@
 
 #include "dummy_codec.h"
 
+#include <limits>
+
 #include "base/logging.h"
 #include "base/task_util/default_task_runner_factory.h"
 
@@ -18,6 +20,7 @@ namespace {
 const int kMaxInputBuffers = 5;
 const int kMaxOutputBuffers = 4;
 const size_t kDefaultBufferSize = 1024 * 1024;  // 1MB
+constexpr size_t kInvalidIndex = std::numeric_limits<size_t>::max();
 }  // namespace
 
 DummyCodec::DummyCodec(bool is_encoder)
@@ -128,7 +131,7 @@ status_t DummyCodec::Release() {
   return OK;
 }
 
-ssize_t DummyCodec::DequeueInputBuffer(int64_t timeout_ms) {
+ssize_t DummyCodec::DequeueInputBuffer(int64_t /*timeout_ms*/) {
   std::scoped_lock lock(lock_);
   if (!started_) {
     return -1;
@@ -170,7 +173,7 @@ void DummyCodec::ProcessBuffer(size_t input_index) {
   }
 
   // Find available output buffer
-  size_t output_index = static_cast<size_t>(-1);
+  size_t output_index = kInvalidIndex;
   for (size_t i = 0; i < output_buffers_.size(); ++i) {
     if (!output_buffers_[i].in_use) {
       output_index = i;
@@ -178,7 +181,7 @@ void DummyCodec::ProcessBuffer(size_t input_index) {
     }
   }
 
-  if (output_index == static_cast<size_t>(-1)) {
+  if (output_index == kInvalidIndex) {
     return;
   }
 
@@ -212,7 +215,7 @@ void DummyCodec::ProcessBuffer(size_t input_index) {
   }
 }
 
-ssize_t DummyCodec::DequeueOutputBuffer(int64_t timeout_ms) {
+ssize_t DummyCodec::DequeueOutputBuffer(int64_t /*timeout_ms*/) {
   std::scoped_lock lock(lock_);
   if (!started_ || output_queue_.empty()) {
     return -1;
@@ -223,7 +226,7 @@ ssize_t DummyCodec::DequeueOutputBuffer(int64_t timeout_ms) {
   return static_cast<ssize_t>(index);
 }
 
-status_t DummyCodec::ReleaseOutputBuffer(size_t index, bool render) {
+status_t DummyCodec::ReleaseOutputBuffer(size_t index, bool /*render*/) {
   std::scoped_lock lock(lock_);
   if (!started_ || index >= output_buffers_.size() ||
       !output_buffers_[index].in_use) {

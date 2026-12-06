@@ -12,6 +12,7 @@
 #include <iterator>
 #include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "base/byte_utils.h"
@@ -30,16 +31,18 @@ class BoxWords {
   explicit BoxWords(std::span<const uint8_t> bytes) : bytes_(bytes) {}
 
   bool ReadUInt32(uint32_t* value) {
-    if (bytes_.size() < 4)
+    if (bytes_.size() < 4) {
       return false;
+    }
     *value = base::U32_AT(bytes_.data());
     bytes_ = bytes_.subspan(4);
     return true;
   }
 
   bool ReadUInt64(uint64_t* value) {
-    if (bytes_.size() < 8)
+    if (bytes_.size() < 8) {
       return false;
+    }
     *value = base::U64_AT(bytes_.data());
     bytes_ = bytes_.subspan(8);
     return true;
@@ -61,8 +64,9 @@ status_t VisitChildren(DataSourceBase* source,
       return ERROR_MALFORMED;
     }
     const status_t err = visit(child);
-    if (err != OK)
+    if (err != OK) {
       return err;
+    }
     offset += child.size;
   }
   return OK;
@@ -92,26 +96,31 @@ status_t IndexRun(DataSourceBase* source,
                   uint64_t& decode_time,
                   FragmentTrack& track) {
   std::vector<uint8_t> bytes;
-  if (trun.data_size() < 8 || !ReadPayload(source, trun, bytes))
+  if (trun.data_size() < 8 || !ReadPayload(source, trun, bytes)) {
     return ERROR_MALFORMED;
+  }
   BoxWords reader(bytes);
-  uint32_t flags, count;
+  uint32_t flags = 0;
+  uint32_t count = 0;
   if (!reader.ReadUInt32(&flags) || !reader.ReadUInt32(&count) ||
       (flags >> 24) > 1) {
     return ERROR_MALFORMED;
   }
   if (flags & 0x001) {
-    uint32_t raw;
-    if (!reader.ReadUInt32(&raw))
+    uint32_t raw = 0;
+    if (!reader.ReadUInt32(&raw)) {
       return ERROR_MALFORMED;
-    const int32_t delta = std::bit_cast<int32_t>(raw);
-    if (delta > 0 && delta > file_size - base)
+    }
+    const auto delta = std::bit_cast<int32_t>(raw);
+    if (delta > 0 && delta > file_size - base) {
       return ERROR_MALFORMED;
+    }
     offset = base + delta;
   }
   uint32_t first_flags = default_flags;
-  if ((flags & 0x004) && !reader.ReadUInt32(&first_flags))
+  if ((flags & 0x004) && !reader.ReadUInt32(&first_flags)) {
     return ERROR_MALFORMED;
+  }
 
   for (uint32_t i = 0; i < count; ++i) {
     uint32_t sample_duration = duration;
@@ -129,19 +138,23 @@ status_t IndexRun(DataSourceBase* source,
     // Leave room for a positive composition offset and the conversion to us.
     constexpr int64_t kMaxTicks =
         std::numeric_limits<int64_t>::max() / 1'000'000;
-    if (decode_time > kMaxTicks - uint64_t{composition} - sample_duration)
+    if (decode_time > kMaxTicks - uint64_t{composition} - sample_duration) {
       return ERROR_MALFORMED;
+    }
     if (track.timescale != 0) {
-      const int64_t dts = static_cast<int64_t>(decode_time);
+      const auto dts = static_cast<int64_t>(decode_time);
       const int64_t cts = (flags >> 24) == 1
                               ? int64_t{std::bit_cast<int32_t>(composition)}
                               : int64_t{composition};
       const auto scale = track.timescale;
       const int64_t dts_us = TicksToUs(dts, scale);
-      track.samples.push_back({offset, sample_size, TicksToUs(dts + cts, scale),
-                               dts_us,
-                               TicksToUs(dts + sample_duration, scale) - dts_us,
-                               (sample_flags & 0x10000) == 0});
+      track.samples.push_back(
+          {.offset = offset,
+           .size = sample_size,
+           .pts_us = TicksToUs(dts + cts, scale),
+           .dts_us = dts_us,
+           .duration_us = TicksToUs(dts + sample_duration, scale) - dts_us,
+           .is_sync = (sample_flags & 0x10000) == 0});
     }
     offset += sample_size;
     decode_time += sample_duration;
@@ -158,25 +171,31 @@ status_t IndexTrackFragment(DataSourceBase* source,
   BoxHeader tfhd{}, tfdt{};
   std::vector<BoxHeader> runs;
   const status_t err = VisitChildren(source, traf, [&](const BoxHeader& box) {
-    if (box.type == FOURCC_tfhd)
+    if (box.type == FOURCC_tfhd) {
       tfhd = box;
-    if (box.type == FOURCC_tfdt)
+    }
+    if (box.type == FOURCC_tfdt) {
       tfdt = box;
-    if (box.type == FOURCC_trun)
+    }
+    if (box.type == FOURCC_trun) {
       runs.push_back(box);
+    }
     return OK;
   });
-  if (err != OK)
+  if (err != OK) {
     return err;
+  }
   std::vector<uint8_t> bytes;
   if (tfhd.size == 0 || tfhd.data_size() < 8 || tfhd.data_size() > 32 ||
       !ReadPayload(source, tfhd, bytes)) {
     return ERROR_MALFORMED;
   }
   BoxWords reader(bytes);
-  uint32_t flags, id;
-  if (!reader.ReadUInt32(&flags) || !reader.ReadUInt32(&id) || id == 0)
+  uint32_t flags = 0;
+  uint32_t id = 0;
+  if (!reader.ReadUInt32(&flags) || !reader.ReadUInt32(&id) || id == 0) {
     return ERROR_MALFORMED;
+  }
   auto& track = tracks[id];
   uint64_t base = (flags & 0x020000) ? moof_offset : implicit_base;
   uint32_t description = track.description;
@@ -188,15 +207,16 @@ status_t IndexTrackFragment(DataSourceBase* source,
       ((flags & 0x008) && !reader.ReadUInt32(&duration)) ||
       ((flags & 0x010) && !reader.ReadUInt32(&size)) ||
       ((flags & 0x020) && !reader.ReadUInt32(&sample_flags)) ||
-      base > static_cast<uint64_t>(file_size)) {
+      std::cmp_greater(base, file_size)) {
     return ERROR_MALFORMED;
   }
-  if (track.timescale != 0 && description != 1)
+  if (track.timescale != 0 && description != 1) {
     return ERROR_UNSUPPORTED;
+  }
 
   uint64_t decode_time = track.next_decode_time;
   if (tfdt.size != 0) {
-    uint32_t version;
+    uint32_t version = 0;
     if (tfdt.data_size() < 8 ||
         !source->GetUInt32(tfdt.data_offset(), &version)) {
       return ERROR_MALFORMED;
@@ -207,7 +227,7 @@ status_t IndexTrackFragment(DataSourceBase* source,
         return ERROR_MALFORMED;
       }
     } else {
-      uint32_t time;
+      uint32_t time = 0;
       if ((version >> 24) != 0 ||
           !source->GetUInt32(tfdt.data_offset() + 4, &time)) {
         return ERROR_MALFORMED;
@@ -216,18 +236,20 @@ status_t IndexTrackFragment(DataSourceBase* source,
     }
   }
 
-  off64_t offset = static_cast<off64_t>(base);
+  auto offset = static_cast<off64_t>(base);
   off64_t data_end = 0;
   for (const BoxHeader& run : runs) {
     const status_t run_result =
         IndexRun(source, run, file_size, static_cast<off64_t>(base), duration,
                  size, sample_flags, offset, decode_time, track);
-    if (run_result != OK)
+    if (run_result != OK) {
       return run_result;
+    }
     data_end = std::max(data_end, offset);
   }
-  if (data_end > 0)
+  if (data_end > 0) {
     implicit_base = data_end;
+  }
   track.next_decode_time = decode_time;
   return OK;
 }
@@ -238,9 +260,10 @@ status_t ReadFragmentDefaults(DataSourceBase* source,
                               const BoxHeader& mvex,
                               std::map<uint32_t, FragmentTrack>& tracks) {
   return VisitChildren(source, mvex, [&](const BoxHeader& box) -> status_t {
-    if (box.type != FOURCC_trex)
+    if (box.type != FOURCC_trex) {
       return OK;
-    uint32_t id;
+    }
+    uint32_t id = 0;
     if (box.data_size() < 24 ||
         !source->GetUInt32(box.data_offset() + 4, &id) || id == 0) {
       return ERROR_MALFORMED;
@@ -274,16 +297,15 @@ status_t ValidateFragmentSamples(
     std::span<const BoxHeader> media_data) {
   for (const auto& [id, track] : tracks) {
     for (const auto& sample : track.samples) {
-      const auto after =
-          std::upper_bound(media_data.begin(), media_data.end(), sample.offset,
-                           [](off64_t position, const BoxHeader& box) {
-                             return position < box.data_offset();
-                           });
-      if (after == media_data.begin())
+      const auto after = std::ranges::upper_bound(media_data, sample.offset, {},
+                                                  &BoxHeader::data_offset);
+      if (after == media_data.begin()) {
         return ERROR_MALFORMED;
+      }
       const auto& mdat = *std::prev(after);
-      if (sample.size > mdat.offset + mdat.size - sample.offset)
+      if (sample.size > mdat.offset + mdat.size - sample.offset) {
         return ERROR_MALFORMED;
+      }
     }
   }
   return OK;
@@ -292,8 +314,9 @@ status_t ValidateFragmentSamples(
 status_t IndexMediaSegment(DataSourceBase* source,
                            std::map<uint32_t, FragmentTrack>& tracks) {
   off64_t size = 0;
-  if (source->GetSize(&size) != OK)
+  if (source->GetSize(&size) != OK) {
     return ERROR_IO;
+  }
   std::vector<BoxHeader> media_data;
   for (off64_t offset = 0; offset < size;) {
     BoxHeader box{};
@@ -303,8 +326,9 @@ status_t IndexMediaSegment(DataSourceBase* source,
     }
     if (box.type == FOURCC_moof) {
       const status_t err = IndexMovieFragment(source, box, size, tracks);
-      if (err != OK)
+      if (err != OK) {
         return err;
+      }
     } else if (box.type == FOURCC_mdat) {
       media_data.push_back(box);
     }

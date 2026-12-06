@@ -138,7 +138,7 @@ void TestCodecRunner::OnOutputBufferAvailable(size_t index) {
 }
 
 void TestCodecRunner::OnOutputFormatChanged(
-    const std::shared_ptr<MediaMeta>& format) {
+    const std::shared_ptr<MediaMeta>& /*format*/) {
   AVE_LOG(LS_INFO) << "Output format changed";
 }
 
@@ -147,11 +147,11 @@ void TestCodecRunner::OnError(status_t error) {
   task_runner_->PostTask([this, error]() { HandleError(error); });
 }
 
-void TestCodecRunner::OnFrameRendered(std::shared_ptr<Message> notify) {
+void TestCodecRunner::OnFrameRendered(std::shared_ptr<Message> /*notify*/) {
   AVE_LOG(LS_INFO) << "Frame rendered";
 }
 
-void TestCodecRunner::ProcessInput(size_t index) {
+void TestCodecRunner::ProcessInput(size_t /*index*/) {
   if (!running_ || error_ || eos_sent_) {
     return;
   }
@@ -173,7 +173,7 @@ void TestCodecRunner::ProcessInput(size_t index) {
 
   ssize_t bytes_read = input_cb_(buffer.data(), kBufferSize);
   if (bytes_read < 0) {
-    HandleError(bytes_read);
+    HandleError(static_cast<status_t>(bytes_read));
     return;
   }
 
@@ -203,7 +203,7 @@ void TestCodecRunner::ProcessInput(size_t index) {
   }
 }
 
-void TestCodecRunner::ProcessOutput(size_t index) {
+void TestCodecRunner::ProcessOutput(size_t /*index*/) {
   if (!running_ || error_) {
     return;
   }
@@ -228,7 +228,7 @@ void TestCodecRunner::ProcessOutput(size_t index) {
   ssize_t bytes_written =
       output_cb_(output_buffer->data(), output_buffer->size());
   if (bytes_written < 0) {
-    HandleError(bytes_written);
+    HandleError(static_cast<status_t>(bytes_written));
     return;
   }
 
@@ -255,7 +255,7 @@ void TestCodecRunner::CheckCompletion() {
 status_t TestCodecRunner::WaitForCompletion() {
   std::unique_lock<std::mutex> lock(completion_lock_);
   completion_cv_.wait(lock, [this]() { return completed_ || error_; });
-  return error_ ? ERROR_IO : OK;
+  return error_ ? static_cast<status_t>(ERROR_IO) : static_cast<status_t>(OK);
 }
 
 void TestCodecRunner::HandleError(status_t error) {

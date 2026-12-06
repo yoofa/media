@@ -10,6 +10,7 @@
 
 #include <pulse/pulseaudio.h>
 #include <memory>
+#include <vector>
 
 #include "base/types.h"
 #include "media/audio/audio_track.h"
@@ -69,8 +70,7 @@ class PulseAudioTrack : public AudioTrack {
   bool playing_;
 
   size_t buffer_size_;
-  std::unique_ptr<uint8_t[]> temp_buffer_;
-  size_t temp_buffer_size_;
+  std::vector<uint8_t> temp_buffer_;
 };
 
 }  // namespace linux_audio

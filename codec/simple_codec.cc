@@ -119,19 +119,23 @@ status_t SimpleCodec::Start() {
     ret = OnStart();
     if (ret == OK) {
       state_ = State::STARTED;
-      // Notify all initially free input buffers to kick off processing
-      std::vector<size_t> free_indices;
-      {
-        std::scoped_lock lock(lock_);
-        for (size_t i = 0; i < input_buffers_.size(); ++i) {
-          if (!input_buffers_[i].in_use) {
-            input_buffers_[i].in_use = true;  // mark as given to the caller
-            free_indices.push_back(i);
+      // In async callback mode, notify all initially free input buffers to kick
+      // off processing. In sync mode (no callback), leave them free for
+      // DequeueInputBuffer().
+      if (callback_) {
+        std::vector<size_t> free_indices;
+        {
+          std::scoped_lock lock(lock_);
+          for (size_t i = 0; i < input_buffers_.size(); ++i) {
+            if (!input_buffers_[i].in_use) {
+              input_buffers_[i].in_use = true;  // mark as given to the caller
+              free_indices.push_back(i);
+            }
           }
         }
-      }
-      for (size_t idx : free_indices) {
-        NotifyInputBufferAvailable(idx);
+        for (size_t idx : free_indices) {
+          NotifyInputBufferAvailable(idx);
+        }
       }
       Process();
     } else {

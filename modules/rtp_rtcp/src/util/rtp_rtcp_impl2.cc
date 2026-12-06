@@ -164,7 +164,8 @@ void ModuleRtpRtcpImpl2::IncomingRtcpPacket(
 void ModuleRtpRtcpImpl2::RegisterSendPayloadFrequency(
     int32_t payload_type,
     int32_t payload_frequency) {
-  rtcp_sender_.SetRtpClockRate(payload_type, payload_frequency);
+  rtcp_sender_.SetRtpClockRate(static_cast<int8_t>(payload_type),
+                               payload_frequency);
 }
 
 int32_t ModuleRtpRtcpImpl2::DeRegisterSendPayload(
@@ -596,7 +597,8 @@ int32_t ModuleRtpRtcpImpl2::SendNACK(const uint16_t* nack_list,
 
 void ModuleRtpRtcpImpl2::SendNack(
     const std::vector<uint16_t>& sequence_numbers) {
-  rtcp_sender_.SendRTCP(GetFeedbackState(), kRtcpNack, sequence_numbers.size(),
+  rtcp_sender_.SendRTCP(GetFeedbackState(), kRtcpNack,
+                        static_cast<int32_t>(sequence_numbers.size()),
                         sequence_numbers.data());
 }
 

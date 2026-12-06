@@ -64,9 +64,10 @@ RtpPacketizerVp8::RtpPacketizerVp8(std::span<const uint8_t> payload,
                                    PayloadSizeLimits limits,
                                    const RTPVideoHeaderVP8& hdr_info)
     : hdr_(BuildHeader(hdr_info)), remaining_payload_(payload) {
-  limits.max_payload_len -= hdr_.size();
+  limits.max_payload_len -= static_cast<int32_t>(hdr_.size());
   if (!payload.empty()) {
-    payload_sizes_ = SplitAboutEqually(payload.size(), limits);
+    payload_sizes_ =
+        SplitAboutEqually(static_cast<int32_t>(payload.size()), limits);
   }
   current_packet_ = payload_sizes_.begin();
 }

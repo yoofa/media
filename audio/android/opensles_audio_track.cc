@@ -1,5 +1,6 @@
 #include "media/audio/android/opensles_audio_track.h"
 
+#include <array>
 #include <ctime>
 
 #include "base/logging.h"
@@ -10,7 +11,7 @@ namespace android {
 
 namespace {
 
-SLuint32 GetSLSampleRate(int sample_rate) {
+SLuint32 GetSLSampleRate(uint32_t sample_rate) {
   switch (sample_rate) {
     case 8000:
       return SL_SAMPLINGRATE_8;
@@ -149,33 +150,34 @@ status_t OpenSLESAudioTrack::Open(audio_config_t config,
 
 status_t OpenSLESAudioTrack::CreatePlayer(const AudioConfig& config) {
   SLDataLocator_AndroidSimpleBufferQueue loc_bufq = {
-      SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 2};
+      .locatorType = SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, .numBuffers = 2};
 
   auto channel_count = ChannelLayoutToChannelCount(config.channel_layout);
 
   SLDataFormat_PCM format_pcm = {
-      SL_DATAFORMAT_PCM,
-      static_cast<SLuint32>(channel_count),
-      GetSLSampleRate(config.sample_rate),
-      GetSLBitsPerSample(config.format),
-      GetSLBitsPerSample(config.format),
-      channel_count == 2 ? (SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT)
+      .formatType = SL_DATAFORMAT_PCM,
+      .numChannels = static_cast<SLuint32>(channel_count),
+      .samplesPerSec = GetSLSampleRate(config.sample_rate),
+      .bitsPerSample = GetSLBitsPerSample(config.format),
+      .containerSize = GetSLBitsPerSample(config.format),
+      .channelMask = channel_count == 2
+                         ? (SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT)
                          : SL_SPEAKER_FRONT_CENTER,
-      SL_BYTEORDER_LITTLEENDIAN};
+      .endianness = SL_BYTEORDER_LITTLEENDIAN};
 
-  SLDataSource audio_src = {&loc_bufq, &format_pcm};
+  SLDataSource audio_src = {.pLocator = &loc_bufq, .pFormat = &format_pcm};
 
-  SLDataLocator_OutputMix loc_outmix = {SL_DATALOCATOR_OUTPUTMIX,
-                                        output_mix_object_};
-  SLDataSink audio_sink = {&loc_outmix, nullptr};
+  SLDataLocator_OutputMix loc_outmix = {.locatorType = SL_DATALOCATOR_OUTPUTMIX,
+                                        .outputMix = output_mix_object_};
+  SLDataSink audio_sink = {.pLocator = &loc_outmix, .pFormat = nullptr};
 
-  const SLInterfaceID ids[2] = {SL_IID_BUFFERQUEUE, SL_IID_VOLUME};
-  const SLboolean req[2] = {SL_BOOLEAN_TRUE, SL_BOOLEAN_TRUE};
+  const std::array<SLInterfaceID, 2> ids = {SL_IID_BUFFERQUEUE, SL_IID_VOLUME};
+  const std::array<SLboolean, 2> req = {SL_BOOLEAN_TRUE, SL_BOOLEAN_TRUE};
 
   SLresult result =
       (*engine_engine_)
           ->CreateAudioPlayer(engine_engine_, &player_object_, &audio_src,
-                              &audio_sink, 2, ids, req);
+                              &audio_sink, 2, ids.data(), req.data());
   if (result != SL_RESULT_SUCCESS) {
     AVE_LOG(LS_ERROR) << "Failed to create OpenSL ES audio player: " << result;
     return INVALID_OPERATION;
@@ -239,7 +241,7 @@ status_t OpenSLESAudioTrack::Start() {
   is_playing_ = true;
 
   // Prime the buffer queue in callback mode
-  if (callback_ && callback_buffers_.size() > 0) {
+  if (callback_ && !callback_buffers_.empty()) {
     for (size_t i = 0; i < kNumBuffers; ++i) {
       OnBufferComplete();
     }
@@ -309,7 +311,7 @@ void OpenSLESAudioTrack::Flush() {
 
 ssize_t OpenSLESAudioTrack::Write(const void* buffer,
                                   size_t size,
-                                  bool blocking) {
+                                  bool /*blocking*/) {
   if (!player_buffer_queue_ || !is_playing_) {
     return 0;
   }
@@ -322,14 +324,14 @@ ssize_t OpenSLESAudioTrack::Write(const void* buffer,
     return 0;
   }
 
-  return size;
+  return static_cast<ssize_t>(size);
 }
 
 void OpenSLESAudioTrack::BufferQueueCallback(
-    SLAndroidSimpleBufferQueueItf caller,
+    SLAndroidSimpleBufferQueueItf /*caller*/,
     void* context) {
   // This callback is called when a buffer has finished playing
-  OpenSLESAudioTrack* track = static_cast<OpenSLESAudioTrack*>(context);
+  auto* track = static_cast<OpenSLESAudioTrack*>(context);
   if (track && track->callback_) {
     track->OnBufferComplete();
   }

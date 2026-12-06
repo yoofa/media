@@ -177,7 +177,8 @@ status_t HevcParameterSets::parseVps(const uint8_t* data, size_t size) {
     reader.skipBits(96);
   }
 
-  return reader.overRead() ? ERROR_MALFORMED : OK;
+  return reader.overRead() ? static_cast<status_t>(ERROR_MALFORMED)
+                           : static_cast<status_t>(OK);
 }
 
 status_t HevcParameterSets::parseSps(const uint8_t* data, size_t size) {
@@ -373,7 +374,8 @@ status_t HevcParameterSets::parseSps(const uint8_t* data, size_t size) {
     }
   }
 
-  return reader.overRead() ? ERROR_MALFORMED : OK;
+  return reader.overRead() ? static_cast<status_t>(ERROR_MALFORMED)
+                           : static_cast<status_t>(OK);
 }
 
 void HevcParameterSets::FindHEVCDimensions(

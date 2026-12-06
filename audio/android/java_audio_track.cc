@@ -77,7 +77,7 @@ ssize_t JavaAudioTrack::channelCount() const {
 ssize_t JavaAudioTrack::frameSize() const {
   // Compressed formats: frame size is 1 (each buffer is one access unit).
   uint32_t main_format = config_.format & AUDIO_FORMAT_MAIN_MASK;
-  if (main_format != AUDIO_FORMAT_PCM && main_format != AUDIO_FORMAT_DEFAULT) {
+  if (main_format != AUDIO_FORMAT_PCM) {
     return 1;
   }
 
@@ -118,7 +118,9 @@ uint32_t JavaAudioTrack::latency() const {
 }
 
 float JavaAudioTrack::msecsPerFrame() const {
-  return config_.sample_rate > 0 ? 1000.0f / config_.sample_rate : 0.0f;
+  return config_.sample_rate > 0
+             ? 1000.0f / static_cast<float>(config_.sample_rate)
+             : 0.0f;
 }
 
 status_t JavaAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
@@ -210,9 +212,11 @@ ssize_t JavaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
 
   JNIEnv* env = AttachCurrentThreadIfNeeded();
 
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
   auto j_buffer = jni_zero::ScopedJavaLocalRef<jobject>::Adopt(
       env, env->NewDirectByteBuffer(const_cast<void*>(buffer),
                                     static_cast<jlong>(size)));
+  // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
   if (!j_buffer.obj()) {
     AVE_LOG(LS_ERROR) << "JavaAudioTrack::Write: NewDirectByteBuffer failed";
     return -ENOMEM;
@@ -220,8 +224,7 @@ ssize_t JavaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
 
   size_t total_written = 0;
   const bool compressed =
-      (config_.format & AUDIO_FORMAT_MAIN_MASK) != AUDIO_FORMAT_PCM &&
-      (config_.format & AUDIO_FORMAT_MAIN_MASK) != AUDIO_FORMAT_DEFAULT;
+      (config_.format & AUDIO_FORMAT_MAIN_MASK) != AUDIO_FORMAT_PCM;
   // Compressed/offload writes are retried via cached_frame_ and a short
   // renderer reschedule. Do not spin here for long periods when the sink
   // applies back-pressure, or startup position polling and video sync stall.
@@ -251,11 +254,13 @@ ssize_t JavaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
 
     total_written += static_cast<size_t>(written);
     if (total_written < size) {
+      // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast)
       j_buffer = jni_zero::ScopedJavaLocalRef<jobject>::Adopt(
           env, env->NewDirectByteBuffer(
                    const_cast<uint8_t*>(static_cast<const uint8_t*>(buffer) +
                                         total_written),
                    static_cast<jlong>(size - total_written)));
+      // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
       if (!j_buffer.obj()) {
         AVE_LOG(LS_ERROR)
             << "JavaAudioTrack::Write: NewDirectByteBuffer retry failed";

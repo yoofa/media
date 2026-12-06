@@ -43,7 +43,7 @@ namespace {
 // example a 6-channel FLAC frame), so reserve a conservative per-buffer
 // capacity for all audio decoders.
 constexpr int32_t kDefaultAudioMaxInputSize = 256 * 1024;
-constexpr char kMaxInputSizeKey[] = "max-input-size";
+constexpr const char* kMaxInputSizeKey = "max-input-size";
 
 bool SetVorbisCsd(AMediaFormat* format, std::span<const uint8_t> data) {
   // Xiph lacing stores three packets and encodes the first two packet sizes.
@@ -54,7 +54,7 @@ bool SetVorbisCsd(AMediaFormat* format, std::span<const uint8_t> data) {
   data = data.subspan(1);
   std::array<size_t, 2> sizes = {};
   for (auto& size : sizes) {
-    uint8_t lace;
+    uint8_t lace = 0;
     do {
       if (data.empty() || data.front() > data_size - size) {
         return false;
@@ -104,7 +104,7 @@ bool SetOpusCsd(AMediaFormat* format,
 }
 
 #if defined(__ANDROID__)
-constexpr char kDebugVideoDumpPath[] =
+constexpr const char* kDebugVideoDumpPath =
     "/data/user/0/io.github.yoofa.avpdemo/cache/avp_video_input.h264";
 constexpr size_t kDebugVideoDumpLimitBytes = 32 * 1024 * 1024;
 
@@ -231,14 +231,15 @@ bool ConvertAvccToAnnexBCsd(const uint8_t* avcc,
     return false;
   }
 
-  static const uint8_t kStartCode[] = {0x00, 0x00, 0x00, 0x01};
+  static constexpr std::array<uint8_t, 4> kStartCode = {0x00, 0x00, 0x00, 0x01};
 
   size_t offset = 5;
 
   // Parse SPS entries
   uint8_t num_sps = avcc[offset] & 0x1F;
   offset++;
-  AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: num_sps=" << (int)num_sps;
+  AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: num_sps="
+                      << static_cast<int>(num_sps);
 
   for (uint8_t i = 0; i < num_sps; i++) {
     if (offset + 2 > avcc_size) {
@@ -253,9 +254,9 @@ bool ConvertAvccToAnnexBCsd(const uint8_t* avcc,
                         << sps_len;
       return false;
     }
-    csd0.insert(csd0.end(), kStartCode, kStartCode + 4);
+    csd0.insert(csd0.end(), kStartCode.begin(), kStartCode.end());
     csd0.insert(csd0.end(), avcc + offset, avcc + offset + sps_len);
-    AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: SPS[" << (int)i
+    AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: SPS[" << static_cast<int>(i)
                         << "] len=" << sps_len;
     offset += sps_len;
   }
@@ -267,7 +268,8 @@ bool ConvertAvccToAnnexBCsd(const uint8_t* avcc,
   }
   uint8_t num_pps = avcc[offset];
   offset++;
-  AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: num_pps=" << (int)num_pps;
+  AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: num_pps="
+                      << static_cast<int>(num_pps);
 
   for (uint8_t i = 0; i < num_pps; i++) {
     if (offset + 2 > avcc_size) {
@@ -282,9 +284,9 @@ bool ConvertAvccToAnnexBCsd(const uint8_t* avcc,
                         << pps_len;
       return false;
     }
-    csd1.insert(csd1.end(), kStartCode, kStartCode + 4);
+    csd1.insert(csd1.end(), kStartCode.begin(), kStartCode.end());
     csd1.insert(csd1.end(), avcc + offset, avcc + offset + pps_len);
-    AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: PPS[" << (int)i
+    AVE_LOG(LS_VERBOSE) << "ConvertAvccToAnnexBCsd: PPS[" << static_cast<int>(i)
                         << "] len=" << pps_len;
     offset += pps_len;
   }
@@ -335,7 +337,7 @@ bool ConvertHvccToAnnexBCsd(const uint8_t* hvcc,
     return false;
   }
 
-  static const uint8_t kStartCode[] = {0x00, 0x00, 0x00, 0x01};
+  static constexpr std::array<uint8_t, 4> kStartCode = {0x00, 0x00, 0x00, 0x01};
 
   size_t offset = 22;
   uint8_t num_arrays = hvcc[offset];
@@ -361,7 +363,7 @@ bool ConvertHvccToAnnexBCsd(const uint8_t* hvcc,
       if (offset + nalu_len > hvcc_size) {
         return false;
       }
-      csd0.insert(csd0.end(), kStartCode, kStartCode + 4);
+      csd0.insert(csd0.end(), kStartCode.begin(), kStartCode.end());
       csd0.insert(csd0.end(), hvcc + offset, hvcc + offset + nalu_len);
       offset += nalu_len;
     }
@@ -446,7 +448,7 @@ AndroidNdkMediaCodec::AndroidNdkMediaCodec(std::string mime,
     : is_encoder_(encoder),
       mime_(std::move(mime)),
       candidates_(std::move(candidates)) {
-  std::reverse(candidates_.begin(), candidates_.end());
+  std::ranges::reverse(candidates_);
   CreateNextCandidate();
 }
 
@@ -605,7 +607,7 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
                        mime == MEDIA_MIMETYPE_AUDIO_OPUS)) {
     const auto data = csd ? std::span<const uint8_t>(csd->data(), csd->size())
                           : std::span<const uint8_t>();
-    bool valid;
+    bool valid = false;
     if (mime == MEDIA_MIMETYPE_AUDIO_VORBIS) {
       valid = SetVorbisCsd(ndk_format, data);
     } else {
@@ -619,7 +621,7 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
       AMediaFormat_delete(ndk_format);
       return nullptr;
     }
-  } else if (csd && csd->size() > 0) {
+  } else if (csd && !csd->empty()) {
     const auto* csd_data = static_cast<const uint8_t*>(csd->data());
     size_t csd_size = csd->size();
 
@@ -636,7 +638,7 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
       nal_length_size_ = (csd_data[4] & 0x03) + 1;
       AVE_LOG(LS_VERBOSE) << stream_tag
                           << " MediaMetaToAMediaFormat: AVCC nal_length_size="
-                          << (int)nal_length_size_;
+                          << static_cast<int>(nal_length_size_);
       std::vector<uint8_t> csd0_buf;
       std::vector<uint8_t> csd1_buf;
       if (ConvertAvccToAnnexBCsd(csd_data, csd_size, csd0_buf, csd1_buf)) {
@@ -660,7 +662,7 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
       nal_length_size_ = (csd_data[21] & 0x03) + 1;
       AVE_LOG(LS_VERBOSE) << stream_tag
                           << " MediaMetaToAMediaFormat: HVCC nal_length_size="
-                          << (int)nal_length_size_;
+                          << static_cast<int>(nal_length_size_);
       std::vector<uint8_t> csd0_buf;
       if (ConvertHvccToAnnexBCsd(csd_data, csd_size, csd0_buf)) {
         AMediaFormat_setBuffer(ndk_format, "csd-0", csd0_buf.data(),
@@ -722,7 +724,7 @@ status_t AndroidNdkMediaCodec::Configure(
 
     // A codec can advertise support and still fail to configure. Delete it
     // without holding mutex_ so its pending callbacks can finish.
-    AMediaCodec* failed_codec;
+    AMediaCodec* failed_codec = nullptr;
     {
       std::scoped_lock lock(mutex_);
       failed_codec = std::exchange(android_media_codec_, nullptr);
@@ -900,8 +902,8 @@ status_t AndroidNdkMediaCodec::Start() {
 }
 
 status_t AndroidNdkMediaCodec::Stop() {
-  AMediaCodec* codec;
-  const char* stream_tag;
+  AMediaCodec* codec = nullptr;
+  const char* stream_tag = nullptr;
   {
     std::scoped_lock lock(mutex_);
     codec = android_media_codec_;
@@ -977,7 +979,7 @@ status_t AndroidNdkMediaCodec::GetInputBuffer(
   // Do NOT hold mutex_ during AMediaCodec_getInputBuffer — same deadlock
   // avoidance as QueueInputBuffer / ReleaseOutputBuffer.
   AMediaCodec* codec = nullptr;
-  const char* stream_tag;
+  const char* stream_tag = nullptr;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
@@ -1082,7 +1084,7 @@ status_t AndroidNdkMediaCodec::GetOutputBuffer(
 
   // Use the actual data range from bufferInfo
   int32_t data_offset = 0;
-  int32_t data_size = static_cast<int32_t>(total_size);
+  auto data_size = static_cast<int32_t>(total_size);
   if (has_buf_info) {
     data_offset = buf_info.offset;
     data_size = buf_info.size;
@@ -1163,15 +1165,12 @@ status_t AndroidNdkMediaCodec::GetOutputBuffer(
     meta->SetHeight(out_height);
     meta->SetStride(out_stride > 0 ? out_stride : out_width);
     // MediaCodec buffer mode typically outputs NV12
-    // (COLOR_FormatYUV420SemiPlanar) Map to our pixel format. 21 =
-    // COLOR_FormatYUV420SemiPlanar (NV12)
-    if (out_color_format == 21) {
-      meta->SetPixelFormat(PixelFormat::AVE_PIX_FMT_NV12);
-    } else if (out_color_format == 19) {
-      // 19 = COLOR_FormatYUV420Planar (I420)
+    // (COLOR_FormatYUV420SemiPlanar). Map to our pixel format:
+    // 19 = COLOR_FormatYUV420Planar (I420),
+    // 21 = COLOR_FormatYUV420SemiPlanar (NV12, default on modern Android).
+    if (out_color_format == 19) {
       meta->SetPixelFormat(PixelFormat::AVE_PIX_FMT_YUV420P);
     } else {
-      // Default assumption: NV12 (most common on modern Android devices)
       meta->SetPixelFormat(PixelFormat::AVE_PIX_FMT_NV12);
     }
     if (has_buf_info) {
@@ -1219,7 +1218,7 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
   // Do NOT hold the mutex_ here — AMediaCodec_queueInputBuffer may trigger
   // async callbacks that also try to lock mutex_.
   std::shared_ptr<CodecBuffer> input_buffer;
-  const char* stream_tag;
+  const char* stream_tag = nullptr;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
@@ -1319,8 +1318,10 @@ ssize_t AndroidNdkMediaCodec::DequeueOutputBuffer(int64_t timeout_us) {
       AMediaCodec_dequeueOutputBuffer(android_media_codec_, &info, timeout_us);
   if (index >= 0) {
     output_buffer_infos_[static_cast<size_t>(index)] = {
-        info.offset, info.size, info.presentationTimeUs,
-        static_cast<uint32_t>(info.flags)};
+        .offset = info.offset,
+        .size = info.size,
+        .presentation_time_us = info.presentationTimeUs,
+        .flags = static_cast<uint32_t>(info.flags)};
     AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
                         << " DequeueOutputBuffer: index=" << index
                         << ", size=" << info.size
@@ -1335,7 +1336,7 @@ status_t AndroidNdkMediaCodec::ReleaseOutputBuffer(size_t index, bool render) {
   // trigger async callbacks that also try to lock mutex_, causing deadlock
   // (same pattern as QueueInputBuffer).
   AMediaCodec* codec = nullptr;
-  const char* stream_tag;
+  const char* stream_tag = nullptr;
   {
     std::scoped_lock lock(mutex_);
     if (!android_media_codec_) {
@@ -1392,7 +1393,10 @@ void AndroidNdkMediaCodec::NotifyOutputBufferAvailable(
                         << " NDK cb: output available, index=" << index
                         << ", size=" << size << ", pts=" << presentation_time_us
                         << ", flags=" << flags;
-    output_buffer_infos_[index] = {offset, size, presentation_time_us, flags};
+    output_buffer_infos_[index] = {.offset = offset,
+                                   .size = size,
+                                   .presentation_time_us = presentation_time_us,
+                                   .flags = flags};
   }
   CodecCallback* cb = nullptr;
   {

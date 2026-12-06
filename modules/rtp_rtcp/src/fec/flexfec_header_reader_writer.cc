@@ -6,9 +6,10 @@
  */
 
 #include "media/modules/rtp_rtcp/src/fec/flexfec_header_reader_writer.h"
-#include <span>
 
+#include <array>
 #include <cstring>
+#include <span>
 
 #include "base/logging.h"
 #include "media/modules/rtp_rtcp/src/fec/forward_error_correction_internal.h"
@@ -32,7 +33,7 @@ constexpr size_t kMaxTrackedMediaPackets = 4 * kMaxMediaPackets;
 constexpr size_t kMaxFecPackets = kMaxMediaPackets;
 
 // Size (in bytes) of packet masks, given number of K bits set.
-constexpr size_t kFlexfecPacketMaskSizes[] = {2, 6, 14};
+constexpr std::array<size_t, 3> kFlexfecPacketMaskSizes = {2, 6, 14};
 
 // Size (in bytes) of part of header which is not packet mask specific.
 constexpr size_t kBaseHeaderSize = 8;
@@ -42,7 +43,7 @@ constexpr size_t kStreamSpecificHeaderSize = 2;
 
 // Size (in bytes) of header, given the single stream packet mask size, i.e.
 // the number of K-bits set.
-constexpr size_t kHeaderSizes[] = {
+constexpr std::array<size_t, 3> kHeaderSizes = {
     kBaseHeaderSize + kStreamSpecificHeaderSize + kFlexfecPacketMaskSizes[0],
     kBaseHeaderSize + kStreamSpecificHeaderSize + kFlexfecPacketMaskSizes[1],
     kBaseHeaderSize + kStreamSpecificHeaderSize + kFlexfecPacketMaskSizes[2]};
@@ -226,7 +227,8 @@ size_t FlexfecHeaderWriter::MinPacketMaskSize(const uint8_t* packet_mask,
     // Packet mask is 48 bits long, with bits 46 and 47 clear.
     // It can be used as is.
     return kFlexfecPacketMaskSizes[1];
-  } else if (packet_mask_size == kUlpfecPacketMaskSizeLBitSet) {
+  }
+  if (packet_mask_size == kUlpfecPacketMaskSizeLBitSet) {
     // Packet mask is 48 bits long, with at least one of bits 46 and 47 set.
     // We must expand it with zeros.
     return kFlexfecPacketMaskSizes[2];

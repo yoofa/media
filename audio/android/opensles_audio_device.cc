@@ -96,11 +96,11 @@ OpenSLESAudioDevice::GetSupportedAudioDevices() {
   return {};
 }
 
-status_t OpenSLESAudioDevice::SetAudioInputDevice(int device_id) {
+status_t OpenSLESAudioDevice::SetAudioInputDevice(int /*device_id*/) {
   return INVALID_OPERATION;
 }
 
-status_t OpenSLESAudioDevice::SetAudioOutputDevice(int device_id) {
+status_t OpenSLESAudioDevice::SetAudioOutputDevice(int /*device_id*/) {
   return INVALID_OPERATION;
 }
 

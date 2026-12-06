@@ -75,7 +75,7 @@ void RtpDependencyDescriptorReader::ReadTemplateLayers() {
 
   int32_t temporal_id = 0;
   int32_t spatial_id = 0;
-  NextLayerIdc next_layer_idc;
+  NextLayerIdc next_layer_idc = kSameLayer;
   do {
     if (templates.size() == DependencyDescriptor::kMaxTemplates) {
       buffer_.Invalidate();
@@ -124,22 +124,24 @@ void RtpDependencyDescriptorReader::ReadTemplateFdiffs() {
     for (bool fdiff_follows = buffer_.Read<bool>(); fdiff_follows;
          fdiff_follows = buffer_.Read<bool>()) {
       uint64_t fdiff_minus_one = buffer_.ReadBits(4);
-      current_template.frame_diffs.push_back(fdiff_minus_one + 1);
+      current_template.frame_diffs.push_back(
+          static_cast<int32_t>(fdiff_minus_one + 1));
     }
   }
 }
 
 void RtpDependencyDescriptorReader::ReadTemplateChains() {
   FrameDependencyStructure* structure = descriptor_->attached_structure.get();
-  structure->num_chains =
-      buffer_.ReadNonSymmetric(structure->num_decode_targets + 1);
+  structure->num_chains = static_cast<int32_t>(
+      buffer_.ReadNonSymmetric(structure->num_decode_targets + 1));
   if (structure->num_chains == 0) {
     return;
   }
   for (int32_t i = 0; i < structure->num_decode_targets; ++i) {
     uint32_t protected_by_chain =
         buffer_.ReadNonSymmetric(structure->num_chains);
-    structure->decode_target_protected_by_chain.push_back(protected_by_chain);
+    structure->decode_target_protected_by_chain.push_back(
+        static_cast<int32_t>(protected_by_chain));
   }
   for (FrameDependencyTemplate& frame_template : structure->templates) {
     for (int32_t chain_id = 0; chain_id < structure->num_chains; ++chain_id) {
@@ -232,8 +234,10 @@ void RtpDependencyDescriptorReader::ReadFrameFdiffs() {
   descriptor_->frame_dependencies.frame_diffs.clear();
   for (uint64_t next_fdiff_size = buffer_.ReadBits(2); next_fdiff_size > 0;
        next_fdiff_size = buffer_.ReadBits(2)) {
-    uint64_t fdiff_minus_one = buffer_.ReadBits(4 * next_fdiff_size);
-    descriptor_->frame_dependencies.frame_diffs.push_back(fdiff_minus_one + 1);
+    uint64_t fdiff_minus_one =
+        buffer_.ReadBits(static_cast<int>(4 * next_fdiff_size));
+    descriptor_->frame_dependencies.frame_diffs.push_back(
+        static_cast<int32_t>(fdiff_minus_one + 1));
   }
 }
 

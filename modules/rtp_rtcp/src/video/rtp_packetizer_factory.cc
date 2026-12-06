@@ -76,8 +76,6 @@ std::unique_ptr<RtpPacketizer> RtpPacketizer::Create(
     case VideoCodecType::kVideoCodecH265:
       return std::make_unique<RtpPacketizerH265>(payload, limits);
     case VideoCodecType::kVideoCodecGeneric:
-      return std::make_unique<RtpPacketizerGeneric>(payload, limits,
-                                                    rtp_video_header);
     default:
       // Fallback to generic packetizer.
       return std::make_unique<RtpPacketizerGeneric>(payload, limits,

@@ -129,16 +129,19 @@ int32_t ForwardErrorCorrection::EncodeFec(const PacketList& media_packets,
   }
 
   // Prepare generated FEC packets.
-  int32_t num_fec_packets = NumFecPackets(num_media_packets, protection_factor);
+  int32_t num_fec_packets =
+      NumFecPackets(static_cast<int32_t>(num_media_packets), protection_factor);
   if (num_fec_packets == 0) {
     return 0;
   }
 
   // -- Generate packet masks --
-  internal::PacketMaskTable mask_table(fec_mask_type, num_media_packets);
-  internal::GeneratePacketMasks(num_media_packets, num_fec_packets,
-                                num_important_packets, use_unequal_protection,
-                                &mask_table, packet_masks_);
+  internal::PacketMaskTable mask_table(fec_mask_type,
+                                       static_cast<int32_t>(num_media_packets));
+  internal::GeneratePacketMasks(static_cast<int32_t>(num_media_packets),
+                                num_fec_packets, num_important_packets,
+                                use_unequal_protection, &mask_table,
+                                packet_masks_);
 
   packet_mask_size_ = internal::PacketMaskSize(num_media_packets);
 
@@ -182,7 +185,7 @@ int32_t ForwardErrorCorrection::InsertZerosInPacketMasks(
     size_t num_fec_packets) {
   size_t num_media_packets = media_packets.size();
   if (num_media_packets <= 1) {
-    return num_media_packets;
+    return static_cast<int32_t>(num_media_packets);
   }
 
   // Get the first and last sequence number
@@ -196,7 +199,7 @@ int32_t ForwardErrorCorrection::InsertZerosInPacketMasks(
   // Check if we need to insert zeros
   if (seq_num_span == num_media_packets) {
     // No gaps
-    return num_media_packets;
+    return static_cast<int32_t>(num_media_packets);
   }
 
   // Too many zeros would result in a large packet mask
@@ -227,16 +230,17 @@ int32_t ForwardErrorCorrection::InsertZerosInPacketMasks(
     // Insert zeros for missing sequence numbers
     int32_t num_zeros = static_cast<uint16_t>(seq_num - expected_seq_num);
     if (num_zeros > 0) {
-      internal::InsertZeroColumns(num_zeros, packet_masks_,
-                                  new_packet_mask_bytes, num_fec_packets,
-                                  new_bit_index);
+      internal::InsertZeroColumns(
+          num_zeros, packet_masks_, static_cast<int32_t>(new_packet_mask_bytes),
+          static_cast<int32_t>(num_fec_packets), new_bit_index);
       new_bit_index += num_zeros;
     }
 
     // Copy the actual bit
-    internal::CopyColumn(packet_masks_, new_packet_mask_bytes,
-                         tmp_packet_masks_, packet_mask_size_, num_fec_packets,
-                         new_bit_index, old_bit_index);
+    internal::CopyColumn(
+        packet_masks_, static_cast<int32_t>(new_packet_mask_bytes),
+        tmp_packet_masks_, static_cast<int32_t>(packet_mask_size_),
+        static_cast<int32_t>(num_fec_packets), new_bit_index, old_bit_index);
 
     ++old_bit_index;
     ++new_bit_index;

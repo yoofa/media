@@ -7,15 +7,18 @@
 
 #include "ts_parser.h"
 
+#include <array>
 #include <fstream>
 #include <iostream>
 
 #include "base/logging.h"
 #include "foundation/media_frame.h"
 
-using namespace ave;
-using namespace ave::media;
-using namespace ave::media::mpeg2ts;
+using ave::OK;
+using ave::status_t;
+using ave::media::ERROR_END_OF_STREAM;
+using ave::media::MediaFrame;
+using ave::media::mpeg2ts::TSParser;
 
 int main(int argc, char** argv) {
   if (argc < 2) {
@@ -35,16 +38,17 @@ int main(int argc, char** argv) {
 
   // Buffer for TS packets (188 bytes each)
   constexpr size_t kTSPacketSize = 188;
-  uint8_t packet[kTSPacketSize];
+  std::array<uint8_t, kTSPacketSize> packet{};
 
   size_t packet_count = 0;
   size_t video_frames = 0;
   size_t audio_frames = 0;
 
   // Read and parse TS packets
-  while (file.read(reinterpret_cast<char*>(packet), kTSPacketSize)) {
-    TSParser::SyncEvent event(packet_count * kTSPacketSize);
-    status_t err = parser->FeedTSPacket(packet, kTSPacketSize, &event);
+  while (file.read(reinterpret_cast<char*>(packet.data()), kTSPacketSize)) {
+    TSParser::SyncEvent event(
+        static_cast<int64_t>(packet_count * kTSPacketSize));
+    status_t err = parser->FeedTSPacket(packet.data(), kTSPacketSize, &event);
 
     if (err != OK) {
       AVE_LOG(LS_ERROR) << "Failed to parse TS packet " << packet_count

@@ -10,6 +10,7 @@
 
 #include "es_queue.h"
 
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -29,7 +30,7 @@ namespace mpeg2ts {
 
 namespace {
 
-constexpr uint8_t kStartCode[] = {0x00, 0x00, 0x00, 0x01};
+constexpr std::array<uint8_t, 4> kStartCode = {0x00, 0x00, 0x00, 0x01};
 
 struct H264NalUnit {
   const uint8_t* data = nullptr;
@@ -50,8 +51,11 @@ struct LatmStreamMuxConfig {
 std::shared_ptr<MediaFrame> CreateFrameCopy(const uint8_t* data,
                                             size_t size,
                                             MediaType media_type) {
-  return MediaFrame::CreateSharedAsCopy(const_cast<uint8_t*>(data), size,
-                                        media_type);
+  auto frame = MediaFrame::CreateShared(size, media_type);
+  if (size > 0 && data != nullptr) {
+    std::memcpy(frame->data(), data, size);
+  }
+  return frame;
 }
 
 bool ParseUnsignedExpGolomb(NALBitReader* br, uint32_t* value) {
@@ -622,12 +626,13 @@ status_t ESQueue::AppendData(const void* data,
   memcpy(buffer_->data() + buffer_->size(), data, size);
   buffer_->setRange(0, buffer_->size() + size);
 
-  RangeInfo info;
-  info.timestamp_us_ = time_us;
-  info.length_ = size;
-  info.pes_offset_ = payload_offset;
-  info.pes_scrambling_control_ = pes_scrambling_control;
-  info.starts_pes_ = true;
+  RangeInfo info = {
+      .timestamp_us_ = time_us,
+      .length_ = size,
+      .pes_offset_ = payload_offset,
+      .pes_scrambling_control_ = pes_scrambling_control,
+      .starts_pes_ = true,
+  };
   range_infos_.push_back(info);
 
   return OK;
@@ -714,7 +719,8 @@ int64_t ESQueue::FetchTimestamp(size_t size,
         *pes_offset = info.pes_offset_;
       }
       if (pes_scrambling_control) {
-        *pes_scrambling_control = info.pes_scrambling_control_;
+        *pes_scrambling_control =
+            static_cast<int32_t>(info.pes_scrambling_control_);
       }
       first = false;
     }
@@ -752,14 +758,14 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
     }
 
     std::vector<uint8_t> codec_config;
-    codec_config.reserve(sizeof(kStartCode) * 2 + avc_sps_->size() +
+    codec_config.reserve(kStartCode.size() * 2 + avc_sps_->size() +
                          avc_pps_->size());
-    codec_config.insert(codec_config.end(), std::begin(kStartCode),
-                        std::end(kStartCode));
+    codec_config.insert(codec_config.end(), kStartCode.begin(),
+                        kStartCode.end());
     codec_config.insert(codec_config.end(), avc_sps_->data(),
                         avc_sps_->data() + avc_sps_->size());
-    codec_config.insert(codec_config.end(), std::begin(kStartCode),
-                        std::end(kStartCode));
+    codec_config.insert(codec_config.end(), kStartCode.begin(),
+                        kStartCode.end());
     codec_config.insert(codec_config.end(), avc_pps_->data(),
                         avc_pps_->data() + avc_pps_->size());
 
@@ -819,15 +825,15 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
 
     size_t access_unit_size = 0;
     for (const auto& nal : nal_units) {
-      access_unit_size += sizeof(kStartCode) + nal.size;
+      access_unit_size += kStartCode.size() + nal.size;
     }
 
     auto access_unit =
         MediaFrame::CreateShared(access_unit_size, MediaType::VIDEO);
     uint8_t* out = access_unit->data();
     for (const auto& nal : nal_units) {
-      memcpy(out, kStartCode, sizeof(kStartCode));
-      out += sizeof(kStartCode);
+      memcpy(out, kStartCode.data(), kStartCode.size());
+      out += kStartCode.size();
       memcpy(out, nal.data, nal.size);
       out += nal.size;
     }
@@ -888,7 +894,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
     }
 
     const unsigned nal_type = nal_start[0] & 0x1f;
-    const size_t boundary_offset = static_cast<size_t>(nal_scan - buffer_data);
+    const auto boundary_offset = static_cast<size_t>(nal_scan - buffer_data);
     bool access_unit_boundary = StartsNewH264AccessUnit(nal_type, have_vcl);
 
     if (!access_unit_boundary && IsH264VclNal(nal_type) && have_vcl) {
@@ -899,7 +905,8 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
       return build_access_unit(boundary_offset);
     }
 
-    nal_units.push_back(H264NalUnit{nal_start, nal_size, nal_type});
+    nal_units.push_back(
+        H264NalUnit{.data = nal_start, .size = nal_size, .type = nal_type});
     if (nal_type == 7) {
       avc_sps_ = Buffer::CreateAsCopy(nal_start, nal_size);
       AVE_LOG(LS_VERBOSE) << "ESQueue H264 saw SPS size=" << nal_size;

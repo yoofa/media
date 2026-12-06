@@ -32,8 +32,8 @@ int main() {
   // Generate PCM data (1 second of 440Hz sine wave)
   std::vector<opus_int16> pcm_data;
   for (int i = 0; i < SAMPLE_RATE; i++) {
-    opus_int16 sample =
-        (opus_int16)(16000 * std::sin(2 * M_PI * 440 * i / SAMPLE_RATE));
+    auto sample = static_cast<opus_int16>(
+        16000 * std::sin(2 * M_PI * 440 * i / SAMPLE_RATE));
     pcm_data.push_back(sample);  // Left channel
     pcm_data.push_back(sample);  // Right channel
   }
@@ -48,7 +48,7 @@ int main() {
         pcm_data.data() + frame_num * FRAME_SIZE * CHANNELS;
     int encoded_bytes =
         opus_encode(encoder, frame_data, FRAME_SIZE, encoded_packet.data(),
-                    encoded_packet.size());
+                    static_cast<opus_int32>(encoded_packet.size()));
 
     if (encoded_bytes < 0) {
       std::cerr << "Encoding failed: " << encoded_bytes << std::endl;

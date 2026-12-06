@@ -293,9 +293,9 @@ std::vector<std::string> FFmpegDemuxer::SupportedContainerMimeTypes() {
     }
   }
 
-  std::sort(mime_types.begin(), mime_types.end());
-  mime_types.erase(std::unique(mime_types.begin(), mime_types.end()),
-                   mime_types.end());
+  std::ranges::sort(mime_types);
+  const auto duplicates = std::ranges::unique(mime_types);
+  mime_types.erase(duplicates.begin(), duplicates.end());
   return mime_types;
 }
 
@@ -476,7 +476,8 @@ status_t FFmpegDemuxer::ReadAvFrame(std::shared_ptr<MediaFrame>& packet,
   }
 
   int64_t seek_time_us = 0;
-  MediaSource::ReadOptions::SeekMode mode;
+  MediaSource::ReadOptions::SeekMode mode =
+      MediaSource::ReadOptions::SEEK_PREVIOUS_SYNC;
   if (options && options->GetSeekTo(&seek_time_us, &mode)) {
     auto* stream = av_format_context_->streams[index];
     int64_t timestamp =
@@ -507,8 +508,9 @@ status_t FFmpegDemuxer::ReadAvFrame(std::shared_ptr<MediaFrame>& packet,
     }
     for (auto& track : tracks_) {
       track.packets.clear();
-      if (track.bsf_ctx)
+      if (track.bsf_ctx) {
         av_bsf_flush(track.bsf_ctx);
+      }
     }
   }
 

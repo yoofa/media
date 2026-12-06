@@ -97,8 +97,8 @@ std::vector<rtcp::TmmbItem> TMMBRHelp::FindBoundingSet(
     // Avoid division by zero.
     max_packet_rate[0] = std::numeric_limits<float>::max();
   } else {
-    max_packet_rate[0] =
-        bounding_set.back().bitrate_bps() / static_cast<float>(packet_overhead);
+    max_packet_rate[0] = static_cast<float>(bounding_set.back().bitrate_bps()) /
+                         static_cast<float>(packet_overhead);
   }
   // Remove from candidate list.
   min_bitrate_it->set_bitrate_bps(0);
@@ -132,10 +132,11 @@ std::vector<rtcp::TmmbItem> TMMBRHelp::FindBoundingSet(
     // line with line of last tuple in selected list.
     AVE_DCHECK_NE(cur_candidate.packet_overhead(),
                   bounding_set.back().packet_overhead());
-    float packet_rate = static_cast<float>(cur_candidate.bitrate_bps() -
-                                           bounding_set.back().bitrate_bps()) /
-                        (cur_candidate.packet_overhead() -
-                         bounding_set.back().packet_overhead());
+    float packet_rate =
+        static_cast<float>(cur_candidate.bitrate_bps() -
+                           bounding_set.back().bitrate_bps()) /
+        static_cast<float>(cur_candidate.packet_overhead() -
+                           bounding_set.back().packet_overhead());
 
     // 7. If the packet rate is equal or lower than intersection of
     //    last tuple in selected list,
@@ -154,7 +155,7 @@ std::vector<rtcp::TmmbItem> TMMBRHelp::FindBoundingSet(
         uint16_t cur_packet_overhead = bounding_set.back().packet_overhead();
         AVE_DCHECK_NE(cur_packet_overhead, 0);
         max_packet_rate[bounding_set.size() - 1] =
-            bounding_set.back().bitrate_bps() /
+            static_cast<float>(bounding_set.back().bitrate_bps()) /
             static_cast<float>(cur_packet_overhead);
       }
       --num_candidates;

@@ -11,8 +11,10 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/task_util/repeating_task.h"
 #include "base/task_util/task_runner.h"
@@ -52,16 +54,14 @@ AudioDevice::PlatformType DetectPlatform() {
 }
 
 void PrintUsage(const char* program) {
-  fprintf(
-      stderr,
-      "Usage: %s [options] <input_file>\n"
-      "Options:\n"
-      "  -f <format>      Audio format in hex (e.g. 0x1 for PCM16bit)\n"
-      "  -s <sample_rate> Sample rate in Hz\n"
-      "  -c <channels>    Number of channels\n"
-      "  -p <platform>    Platform type (default: auto detect)\n"
-      "  -m <mode>        Playback mode: sink or callback (default: sink)\n",
-      program);
+  std::cerr
+      << "Usage: " << program << " [options] <input_file>\n"
+      << "Options:\n"
+      << "  -f <format>      Audio format in hex (e.g. 0x1 for PCM16bit)\n"
+      << "  -s <sample_rate> Sample rate in Hz\n"
+      << "  -c <channels>    Number of channels\n"
+      << "  -p <platform>    Platform type (default: auto detect)\n"
+      << "  -m <mode>        Playback mode: sink or callback (default: sink)\n";
 }
 }  // namespace
 
@@ -75,7 +75,7 @@ class SinkPlayer {
         file_(file),
         config_(config),
         io_buffer_size_(io_buffer_size),
-        buffer_(new uint8_t[io_buffer_size]),
+        buffer_(io_buffer_size),
         task_runner_(std::make_unique<TaskRunner>(
             ave::base::CreateTaskRunnerStdlibFactory()->CreateTaskRunner(
                 "sink_player",
@@ -101,7 +101,7 @@ class SinkPlayer {
         return uint64_t{0};
       }
 
-      size_t bytes_read = fread(buffer_.get(), 1, io_buffer_size_, file_);
+      size_t bytes_read = fread(buffer_.data(), 1, io_buffer_size_, file_);
       if (bytes_read == 0) {
         // should stop repeating task
         running_.store(false);
@@ -111,7 +111,7 @@ class SinkPlayer {
       size_t offset = 0;
       while (offset < bytes_read && running_.load()) {
         ssize_t written =
-            track_->Write(buffer_.get() + offset, bytes_read - offset, true);
+            track_->Write(buffer_.data() + offset, bytes_read - offset, true);
         if (written <= 0) {
           return uint64_t{1000};
         }
@@ -153,7 +153,7 @@ class SinkPlayer {
   FILE* file_;
   AudioConfig config_{};
   size_t io_buffer_size_{};
-  std::unique_ptr<uint8_t[]> buffer_;
+  std::vector<uint8_t> buffer_;
 
   std::unique_ptr<TaskRunner> task_runner_;
   RepeatingTaskHandle repeating_;
@@ -203,10 +203,10 @@ class CallbackPlayer {
   }
 
  private:
-  void OnAudioCallback(AudioTrack* audio_track,
+  void OnAudioCallback(AudioTrack* /*audio_track*/,
                        void* buffer,
                        size_t size,
-                       void* cookie,
+                       void* /*cookie*/,
                        AudioTrack::cb_event_t event) {
     if (event == AudioTrack::CB_EVENT_FILL_BUFFER) {
       size_t bytes_read = fread(buffer, 1, size, file_);
@@ -257,7 +257,7 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(optarg, "opensles") == 0) {
           platform = AudioDevice::PlatformType::kAndroidOpenSLES;
         } else {
-          fprintf(stderr, "Unknown platform: %s\n", optarg);
+          std::cerr << "Unknown platform: " << optarg << '\n';
           PrintUsage(argv[0]);
           return 1;
         }
@@ -266,7 +266,7 @@ int main(int argc, char* argv[]) {
       case 'm':
         mode = optarg;
         if (mode != "sink" && mode != "callback") {
-          fprintf(stderr, "Unknown mode: %s\n", optarg);
+          std::cerr << "Unknown mode: " << optarg << '\n';
           PrintUsage(argv[0]);
           return 1;
         }
@@ -279,13 +279,13 @@ int main(int argc, char* argv[]) {
   }
 
   if (optind >= argc) {
-    fprintf(stderr, "Error: Input file is required\n");
+    std::cerr << "Error: Input file is required\n";
     PrintUsage(argv[0]);
     return 1;
   }
 
   if (format == 0 || sample_rate == 0 || channels == 0) {
-    fprintf(stderr, "Error: Format, sample rate and channels are required\n");
+    std::cerr << "Error: Format, sample rate and channels are required\n";
     PrintUsage(argv[0]);
     return 1;
   }
@@ -293,7 +293,7 @@ int main(int argc, char* argv[]) {
   const char* input_file = argv[optind];
   FILE* fp = fopen(input_file, "rb");
   if (!fp) {
-    fprintf(stderr, "Error: Cannot open input file: %s\n", input_file);
+    std::cerr << "Error: Cannot open input file: " << input_file << '\n';
     return 1;
   }
 
@@ -307,7 +307,7 @@ int main(int argc, char* argv[]) {
 
   auto audio_device = AudioDevice::CreateAudioDevice(platform);
   if (!audio_device) {
-    fprintf(stderr, "Error: Failed to create audio device\n");
+    std::cerr << "Error: Failed to create audio device\n";
     fclose(fp);
     return 1;
   }
@@ -323,7 +323,7 @@ int main(int argc, char* argv[]) {
 
   auto audio_track = audio_device->CreateAudioTrack();
   if (!audio_track) {
-    fprintf(stderr, "Error: Failed to create audio track\n");
+    std::cerr << "Error: Failed to create audio track\n";
     fclose(fp);
     return 1;
   }
@@ -333,7 +333,7 @@ int main(int argc, char* argv[]) {
   if (mode == "sink") {
     SinkPlayer player(audio_track, fp, config, buffer_size);
     if (player.Start() != ave::OK) {
-      fprintf(stderr, "Error: Failed to start sink player\n");
+      std::cerr << "Error: Failed to start sink player\n";
       fclose(fp);
       return 1;
     }
@@ -346,7 +346,7 @@ int main(int argc, char* argv[]) {
   } else {  // callback mode
     CallbackPlayer player(audio_track, fp, config, buffer_size);
     if (player.Start() != ave::OK) {
-      fprintf(stderr, "Error: Failed to start callback player\n");
+      std::cerr << "Error: Failed to start callback player\n";
       fclose(fp);
       return 1;
     }

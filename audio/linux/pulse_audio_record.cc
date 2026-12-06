@@ -111,8 +111,10 @@ void PulseAudioRecord::StreamReadCallback(pa_stream* s AVE_MAYBE_UNUSED,
   }
 
   // Invoke callback with captured data
-  self->callback_(self, const_cast<void*>(data), bytes, self->cookie_,
-                  CB_EVENT_MORE_DATA);
+  self->callback_(
+      self,
+      const_cast<void*>(data),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+      bytes, self->cookie_, CB_EVENT_MORE_DATA);
   self->frames_read_ += bytes / self->frameSize();
   LATE(pa_stream_drop)(s);
 }

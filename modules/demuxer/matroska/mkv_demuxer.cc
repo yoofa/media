@@ -67,8 +67,73 @@ std::span<const uint8_t> FindDolbyVisionConfig(const uint8_t* data,
 #include <matroska/KaxSemantic.h>
 #include <matroska/KaxTracks.h>
 
-using namespace libebml;
-using namespace libmatroska;
+using libebml::EbmlElement;
+using libebml::EbmlHead;
+using libebml::EbmlId;
+using libebml::EbmlMaster;
+using libebml::EDocType;
+using libebml::SCOPE_ALL_DATA;
+using libebml::seek_beginning;
+using libebml::seek_current;
+using libebml::seek_end;
+using libebml::seek_mode;
+
+using libmatroska::DataBuffer;
+
+using libmatroska::KaxAudioBitDepth;
+using libmatroska::KaxAudioChannels;
+using libmatroska::KaxAudioSamplingFreq;
+using libmatroska::KaxBlock;
+using libmatroska::KaxBlockAddIDExtraData;
+using libmatroska::KaxBlockAddIDType;
+using libmatroska::KaxBlockAdditionMapping;
+using libmatroska::KaxBlockDuration;
+using libmatroska::KaxBlockGroup;
+using libmatroska::KaxCluster;
+using libmatroska::KaxClusterTimestamp;
+using libmatroska::KaxCodecDelay;
+using libmatroska::KaxCodecID;
+using libmatroska::KaxCodecPrivate;
+using libmatroska::KaxCueClusterPosition;
+using libmatroska::KaxCuePoint;
+using libmatroska::KaxCues;
+using libmatroska::KaxCueTime;
+using libmatroska::KaxCueTrackPositions;
+using libmatroska::KaxDuration;
+using libmatroska::KaxInfo;
+using libmatroska::KaxInternalBlock;
+using libmatroska::KaxSeekHead;
+using libmatroska::KaxSeekPreRoll;
+using libmatroska::KaxSegment;
+using libmatroska::KaxSimpleBlock;
+using libmatroska::KaxTimestampScale;
+using libmatroska::KaxTrackAudio;
+using libmatroska::KaxTrackDefaultDuration;
+using libmatroska::KaxTrackEntry;
+using libmatroska::KaxTrackNumber;
+using libmatroska::KaxTracks;
+using libmatroska::KaxTrackType;
+using libmatroska::KaxTrackVideo;
+using libmatroska::KaxVideoBChromaX;
+using libmatroska::KaxVideoBChromaY;
+using libmatroska::KaxVideoColour;
+using libmatroska::KaxVideoColourMasterMeta;
+using libmatroska::KaxVideoColourMatrix;
+using libmatroska::KaxVideoColourMaxCLL;
+using libmatroska::KaxVideoColourMaxFALL;
+using libmatroska::KaxVideoColourPrimaries;
+using libmatroska::KaxVideoColourRange;
+using libmatroska::KaxVideoColourTransferCharacter;
+using libmatroska::KaxVideoGChromaX;
+using libmatroska::KaxVideoGChromaY;
+using libmatroska::KaxVideoLuminanceMax;
+using libmatroska::KaxVideoLuminanceMin;
+using libmatroska::KaxVideoPixelHeight;
+using libmatroska::KaxVideoPixelWidth;
+using libmatroska::KaxVideoRChromaX;
+using libmatroska::KaxVideoRChromaY;
+using libmatroska::KaxVideoWhitePointChromaX;
+using libmatroska::KaxVideoWhitePointChromaY;
 
 namespace ave {
 namespace media {
@@ -93,8 +158,7 @@ class DataSourceIOCallback : public libebml::IOCallback {
     return static_cast<std::size_t>(ret);
   }
 
-  void setFilePointer(int64_t offset,
-                      seek_mode mode = seek_beginning) override {
+  void setFilePointer(int64_t offset, seek_mode mode) override {
     off64_t pos = 0;
     switch (mode) {
       case seek_beginning:
@@ -274,8 +338,9 @@ status_t MkvDemuxer::Init() {
         auto* duration_el = static_cast<KaxDuration*>(
             info->FindFirstElt(EBML_INFO(KaxDuration)));
         if (duration_el) {
-          duration_us_ = static_cast<int64_t>(duration_el->GetValue() *
-                                              timecode_scale_ / 1000);
+          duration_us_ = static_cast<int64_t>(
+              duration_el->GetValue() * static_cast<double>(timecode_scale_) /
+              1000.0);
         }
       } else if (EbmlId(*child) == EBML_ID(KaxTracks)) {
         auto* tracks = static_cast<KaxTracks*>(child);
@@ -408,10 +473,10 @@ status_t MkvDemuxer::Init() {
                 auto* height_el = static_cast<KaxVideoPixelHeight*>(
                     video->FindFirstElt(EBML_INFO(KaxVideoPixelHeight)));
                 if (width_el) {
-                  meta->SetWidth(width_el->GetValue());
+                  meta->SetWidth(static_cast<int32_t>(width_el->GetValue()));
                 }
                 if (height_el) {
-                  meta->SetHeight(height_el->GetValue());
+                  meta->SetHeight(static_cast<int32_t>(height_el->GetValue()));
                 }
 
                 auto* colour = static_cast<KaxVideoColour*>(
@@ -581,7 +646,8 @@ status_t MkvDemuxer::Init() {
                       media::GuessChannelLayout(static_cast<int>(channels)));
                 }
                 if (depth_el) {
-                  meta->SetBitsPerSample(depth_el->GetValue());
+                  meta->SetBitsPerSample(
+                      static_cast<int16_t>(depth_el->GetValue()));
                 }
               }
             }
@@ -603,8 +669,13 @@ status_t MkvDemuxer::Init() {
             size_t idx = tracks_.size();
             std::shared_ptr<MkvSource> source =
                 std::make_shared<MkvSource>(this, idx, meta);
-            tracks_.push_back(
-                {track_num, idx, meta, media_type, {}, def_dur_ns, source});
+            tracks_.push_back({.track_num = track_num,
+                               .track_index = idx,
+                               .meta = meta,
+                               .type = media_type,
+                               .packet_queue = {},
+                               .default_duration_ns = def_dur_ns,
+                               .source = source});
           }
         }
       } else if (EbmlId(*child) == EBML_ID(KaxSeekHead)) {
@@ -622,7 +693,8 @@ status_t MkvDemuxer::Init() {
         ParseCues(cues);
       } else if (EbmlId(*child) == EBML_ID(KaxCluster)) {
         first_cluster_offset_ = child->GetElementPosition();
-        stream_->I_O().setFilePointer(first_cluster_offset_);
+        stream_->I_O().setFilePointer(
+            static_cast<int64_t>(first_cluster_offset_));
         delete child;
         break;
       } else {
@@ -680,7 +752,7 @@ std::shared_ptr<MediaSource> MkvDemuxer::GetTrack(size_t track_index) {
 status_t MkvDemuxer::ReadFrame(size_t track_index,
                                std::shared_ptr<MediaFrame>& frame,
                                const MediaSource::ReadOptions* options) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
 
   if (track_index >= tracks_.size()) {
     return BAD_VALUE;
@@ -690,7 +762,8 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
 
   if (options) {
     int64_t seek_time_us = -1;
-    MediaSource::ReadOptions::SeekMode mode;
+    MediaSource::ReadOptions::SeekMode mode =
+        MediaSource::ReadOptions::SEEK_PREVIOUS_SYNC;
     if (options->GetSeekTo(&seek_time_us, &mode)) {
       // 1. Clear all track packet queues
       for (auto& t : tracks_) {
@@ -702,10 +775,7 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
       if (!cues_.empty()) {
         const auto target_us = static_cast<uint64_t>(seek_time_us);
         const auto after =
-            std::lower_bound(cues_.begin(), cues_.end(), target_us,
-                             [](const MkvCue& cue, uint64_t time) {
-                               return cue.time_us < time;
-                             });
+            std::ranges::lower_bound(cues_, target_us, {}, &MkvCue::time_us);
         auto cue = after;
         if (after == cues_.end() ||
             (after != cues_.begin() && after->time_us != target_us &&
@@ -718,7 +788,7 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
         target_file_pos = cue->file_pos;
       }
 
-      stream_->I_O().setFilePointer(target_file_pos);
+      stream_->I_O().setFilePointer(static_cast<int64_t>(target_file_pos));
       if (current_element_) {
         delete current_element_;
         current_element_ = nullptr;
@@ -780,7 +850,8 @@ status_t MkvDemuxer::ReadNextBlock() {
           auto* tc = static_cast<KaxClusterTimestamp*>(cluster_child);
           tc->ReadData(stream_->I_O(), SCOPE_ALL_DATA);
           uint64_t cluster_timecode = tc->GetValue();
-          current_cluster_->InitTimestamp(cluster_timecode, timecode_scale_);
+          current_cluster_->InitTimestamp(
+              cluster_timecode, static_cast<int64_t>(timecode_scale_));
         } else if (EbmlId(*cluster_child) == EBML_ID(KaxSimpleBlock)) {
           auto* sb = static_cast<KaxSimpleBlock*>(cluster_child);
           sb->ReadData(stream_->I_O(), SCOPE_ALL_DATA);
@@ -877,14 +948,15 @@ void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
 }
 
 void MkvDemuxer::LoadSeekCues() {
-  if (!cues_.empty() || cues_offset_ == 0)
+  if (!cues_.empty() || cues_offset_ == 0) {
     return;
+  }
 
   // Tail cues need only be read on the first seek.
   const auto offset = std::exchange(cues_offset_, 0);
   off64_t file_size = 0;
   if (data_source_->GetSize(&file_size) != OK || file_size <= 0 ||
-      offset >= static_cast<uint64_t>(file_size)) {
+      std::cmp_greater_equal(offset, file_size)) {
     return;
   }
 
@@ -923,15 +995,13 @@ void MkvDemuxer::ParseCues(KaxCues* cues) {
           uint64_t cue_time_us = (raw_time * timecode_scale_) / 1000;
           uint64_t rel_pos = cluster_pos_el->GetValue();
           uint64_t file_pos = segment_->GetGlobalPosition(rel_pos);
-          cues_.push_back({cue_time_us, file_pos});
+          cues_.push_back({.time_us = cue_time_us, .file_pos = file_pos});
         }
       }
     }
   }
 
-  std::sort(cues_.begin(), cues_.end(), [](const MkvCue& a, const MkvCue& b) {
-    return a.time_us < b.time_us;
-  });
+  std::ranges::sort(cues_, {}, &MkvCue::time_us);
 }
 
 MkvDemuxer::MkvTrack* MkvDemuxer::FindTrackByNumber(uint32_t track_num) {

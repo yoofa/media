@@ -178,7 +178,7 @@ std::vector<std::unique_ptr<RtpPacketToSend>> FlexfecSender::GetFecPackets() {
   }
 
   std::scoped_lock lock(mutex_);
-  fec_bitrate_.Update(total_fec_data_bytes, now);
+  fec_bitrate_.Update(static_cast<int64_t>(total_fec_data_bytes), now);
 
   return fec_packets_to_send;
 }

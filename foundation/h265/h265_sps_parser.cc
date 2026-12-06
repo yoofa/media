@@ -547,35 +547,41 @@ std::optional<H265SpsParser::SpsState> H265SpsParser::ParseSpsInternal(
   IN_RANGE_OR_RETURN_NULL(sps.log2_min_luma_coding_block_size_minus3, 0, 27);
   // log2_diff_max_min_luma_coding_block_size: ue(v)
   sps.log2_diff_max_min_luma_coding_block_size = reader.ReadExponentialGolomb();
-  int32_t min_cb_log2_size_y = sps.log2_min_luma_coding_block_size_minus3 + 3;
+  auto min_cb_log2_size_y =
+      static_cast<int32_t>(sps.log2_min_luma_coding_block_size_minus3 + 3);
   int32_t ctb_log2_size_y = min_cb_log2_size_y;
-  ctb_log2_size_y += sps.log2_diff_max_min_luma_coding_block_size;
+  ctb_log2_size_y +=
+      static_cast<int32_t>(sps.log2_diff_max_min_luma_coding_block_size);
   IN_RANGE_OR_RETURN_NULL(ctb_log2_size_y, 0, 30);
   int32_t min_cb_size_y = 1 << min_cb_log2_size_y;
   int32_t ctb_size_y = 1 << ctb_log2_size_y;
-  sps.pic_width_in_ctbs_y =
-      std::ceil(static_cast<float>(pic_width_in_luma_samples) / ctb_size_y);
-  sps.pic_height_in_ctbs_y =
-      std::ceil(static_cast<float>(pic_height_in_luma_samples) / ctb_size_y);
+  sps.pic_width_in_ctbs_y = static_cast<uint32_t>(
+      std::ceil(static_cast<float>(pic_width_in_luma_samples) /
+                static_cast<float>(ctb_size_y)));
+  sps.pic_height_in_ctbs_y = static_cast<uint32_t>(
+      std::ceil(static_cast<float>(pic_height_in_luma_samples) /
+                static_cast<float>(ctb_size_y)));
   TRUE_OR_RETURN(pic_width_in_luma_samples % min_cb_size_y == 0);
   TRUE_OR_RETURN(pic_height_in_luma_samples % min_cb_size_y == 0);
   // log2_min_luma_transform_block_size_minus2: ue(v)
-  int32_t log2_min_luma_transform_block_size_minus2 =
-      reader.ReadExponentialGolomb();
+  auto log2_min_luma_transform_block_size_minus2 =
+      static_cast<int32_t>(reader.ReadExponentialGolomb());
   IN_RANGE_OR_RETURN_NULL(log2_min_luma_transform_block_size_minus2, 0,
                           min_cb_log2_size_y - 3);
   int32_t min_tb_log2_size_y = log2_min_luma_transform_block_size_minus2 + 2;
   // log2_diff_max_min_luma_transform_block_size: ue(v)
-  int32_t log2_diff_max_min_luma_transform_block_size =
-      reader.ReadExponentialGolomb();
+  auto log2_diff_max_min_luma_transform_block_size =
+      static_cast<int32_t>(reader.ReadExponentialGolomb());
   TRUE_OR_RETURN(log2_diff_max_min_luma_transform_block_size <=
                  std::min(ctb_log2_size_y, 5) - min_tb_log2_size_y);
   // max_transform_hierarchy_depth_inter: ue(v)
-  int32_t max_transform_hierarchy_depth_inter = reader.ReadExponentialGolomb();
+  auto max_transform_hierarchy_depth_inter =
+      static_cast<int32_t>(reader.ReadExponentialGolomb());
   IN_RANGE_OR_RETURN_NULL(max_transform_hierarchy_depth_inter, 0,
                           ctb_log2_size_y - min_tb_log2_size_y);
   // max_transform_hierarchy_depth_intra: ue(v)
-  int32_t max_transform_hierarchy_depth_intra = reader.ReadExponentialGolomb();
+  auto max_transform_hierarchy_depth_intra =
+      static_cast<int32_t>(reader.ReadExponentialGolomb());
   IN_RANGE_OR_RETURN_NULL(max_transform_hierarchy_depth_intra, 0,
                           ctb_log2_size_y - min_tb_log2_size_y);
   // scaling_list_enabled_flag: u(1)
@@ -603,8 +609,8 @@ std::optional<H265SpsParser::SpsState> H265SpsParser::ParseSpsInternal(
     // pcm_sample_bit_depth_chroma_minus1: u(4)
     reader.ConsumeBits(4);
     // log2_min_pcm_luma_coding_block_size_minus3: ue(v)
-    int32_t log2_min_pcm_luma_coding_block_size_minus3 =
-        reader.ReadExponentialGolomb();
+    auto log2_min_pcm_luma_coding_block_size_minus3 =
+        static_cast<int32_t>(reader.ReadExponentialGolomb());
     IN_RANGE_OR_RETURN_NULL(log2_min_pcm_luma_coding_block_size_minus3, 0, 2);
     int32_t log2_min_ipcm_cb_size_y =
         log2_min_pcm_luma_coding_block_size_minus3 + 3;
@@ -612,8 +618,8 @@ std::optional<H265SpsParser::SpsState> H265SpsParser::ParseSpsInternal(
                             std::min(min_cb_log2_size_y, 5),
                             std::min(ctb_log2_size_y, 5));
     // log2_diff_max_min_pcm_luma_coding_block_size: ue(v)
-    int32_t log2_diff_max_min_pcm_luma_coding_block_size =
-        reader.ReadExponentialGolomb();
+    auto log2_diff_max_min_pcm_luma_coding_block_size =
+        static_cast<int32_t>(reader.ReadExponentialGolomb());
     TRUE_OR_RETURN(log2_diff_max_min_pcm_luma_coding_block_size <=
                    std::min(ctb_log2_size_y, 5) - log2_min_ipcm_cb_size_y);
     // pcm_loop_filter_disabled_flag: u(1)
@@ -652,7 +658,7 @@ std::optional<H265SpsParser::SpsState> H265SpsParser::ParseSpsInternal(
       // lt_ref_pic_poc_lsb_sps: u(v)
       uint32_t lt_ref_pic_poc_lsb_sps_bits =
           sps.log2_max_pic_order_cnt_lsb_minus4 + 4;
-      reader.ConsumeBits(lt_ref_pic_poc_lsb_sps_bits);
+      reader.ConsumeBits(static_cast<int>(lt_ref_pic_poc_lsb_sps_bits));
       // used_by_curr_pic_lt_sps_flag: u(1)
       sps.used_by_curr_pic_lt_sps_flag[i] = reader.Read<bool>();
     }
@@ -694,7 +700,7 @@ std::optional<H265SpsParser::SpsState> H265SpsParser::ParseSpsInternal(
     return std::nullopt;
   }
 
-  return OptionalSps(sps);
+  return {sps};
 }
 
 }  // namespace media

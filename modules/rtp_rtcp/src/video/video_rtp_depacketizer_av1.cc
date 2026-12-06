@@ -177,10 +177,10 @@ bool RtpEndsWithFragment(uint8_t aggregation_header) {
   return aggregation_header & 0b0100'0000u;
 }
 int32_t RtpNumObus(uint8_t aggregation_header) {  // 0 for any number of obus.
-  return (aggregation_header & 0b0011'0000u) >> 4;
+  return static_cast<int32_t>((aggregation_header & 0b0011'0000u) >> 4);
 }
 int32_t RtpStartsNewCodedVideoSequence(uint8_t aggregation_header) {
-  return aggregation_header & 0b0000'1000u;
+  return static_cast<int32_t>(aggregation_header & 0b0000'1000u);
 }
 
 // Reorgonizes array of rtp payloads into array of obus:

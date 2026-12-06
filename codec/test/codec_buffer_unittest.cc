@@ -7,6 +7,7 @@
 
 #include "media/codec/codec_buffer.h"
 
+#include <array>
 #include <cstring>
 
 #include "test/gtest.h"
@@ -23,9 +24,9 @@ TEST(CodecBufferTest, ConstructWithCapacity) {
 }
 
 TEST(CodecBufferTest, ConstructWithData) {
-  uint8_t data[256];
-  std::memset(data, 0xAB, sizeof(data));
-  CodecBuffer buffer(data, sizeof(data));
+  std::array<uint8_t, 256> data{};
+  data.fill(0xAB);
+  CodecBuffer buffer(data.data(), data.size());
   EXPECT_EQ(buffer.capacity(), 256u);
   EXPECT_NE(buffer.base(), nullptr);
 }

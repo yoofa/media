@@ -6,8 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <cstdlib>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -114,13 +114,13 @@ class RtspClient final : public sigslot::has_slots<> {
   bool Start() {
     Socket* socket = socket_server_->CreateSocket(AF_INET, SOCK_STREAM);
     if (!socket) {
-      printf("Failed to create client socket\n");
+      std::cout << "Failed to create client socket\n";
       return false;
     }
     SocketAddress bind_addr;
     socket_.reset(AsyncTCPSocket::Create(socket, bind_addr, remote_addr_));
     if (!socket_) {
-      printf("Failed to connect to %s\n", remote_addr_.ToString().c_str());
+      std::cout << "Failed to connect to " << remote_addr_.ToString() << '\n';
       return false;
     }
     socket_->SignalConnect.connect(this, &RtspClient::OnConnect);
@@ -140,7 +140,7 @@ class RtspClient final : public sigslot::has_slots<> {
   enum class State { kIdle, kOptions, kDescribe, kSetup, kPlay, kTeardown };
 
   void OnConnect(AsyncPacketSocket* /* socket */) {
-    printf("Connected to RTSP server %s\n", remote_addr_.ToString().c_str());
+    std::cout << "Connected to RTSP server " << remote_addr_.ToString() << '\n';
     state_ = State::kOptions;
     SendOptions();
   }
@@ -182,7 +182,7 @@ class RtspClient final : public sigslot::has_slots<> {
 
   void HandleResponse(const RtspResponse& response) {
     if (response.status_code != 200) {
-      printf("RTSP error: %d\n", response.status_code);
+      std::cout << "RTSP error: " << response.status_code << '\n';
       running_ = false;
       return;
     }
@@ -194,7 +194,7 @@ class RtspClient final : public sigslot::has_slots<> {
     }
 
     if (state_ == State::kDescribe) {
-      printf("Received SDP (%zu bytes)\n", response.body.size());
+      std::cout << "Received SDP (" << response.body.size() << " bytes)\n";
       state_ = State::kSetup;
       SendSetup();
       return;
@@ -240,7 +240,7 @@ class RtspClient final : public sigslot::has_slots<> {
     }
     request += "\r\n";
     socket_->Send(request.data(), request.size());
-    printf("Sent %s\n", method.c_str());
+    std::cout << "Sent " << method << '\n';
   }
 
   std::string BaseUri() const {

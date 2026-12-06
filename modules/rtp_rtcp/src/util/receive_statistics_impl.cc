@@ -124,7 +124,7 @@ void StreamStatisticianImpl::UpdateCounters(const RtpPacketReceived& packet) {
   AVE_DCHECK_EQ(ssrc_, packet.Ssrc());
   Timestamp now = clock_->CurrentTime();
 
-  incoming_bitrate_.Update(packet.size(), now);
+  incoming_bitrate_.Update(static_cast<int64_t>(packet.size()), now);
   receive_counters_.transmitted.AddPacket(packet);
   --cumulative_loss_;
 
@@ -141,7 +141,7 @@ void StreamStatisticianImpl::UpdateCounters(const RtpPacketReceived& packet) {
     return;
   }
   // In order packet.
-  cumulative_loss_ += sequence_number - received_seq_max_;
+  cumulative_loss_ += static_cast<int32_t>(sequence_number - received_seq_max_);
   received_seq_max_ = sequence_number;
   // Update the internal state of `seq_unwrapper_`.
   seq_unwrapper_.Unwrap(packet.SequenceNumber());
@@ -164,8 +164,8 @@ void StreamStatisticianImpl::UpdateJitter(const RtpPacketReceived& packet,
   AVE_DCHECK_GE(receive_diff, TimeDelta::Zero());
   auto receive_diff_rtp =
       (receive_diff * packet.payload_type_frequency()).seconds<uint32_t>();
-  int32_t time_diff_samples =
-      receive_diff_rtp - (packet.Timestamp() - last_received_timestamp_);
+  auto time_diff_samples = static_cast<int32_t>(
+      receive_diff_rtp - (packet.Timestamp() - last_received_timestamp_));
 
   ReviseFrequencyAndJitter(packet.payload_type_frequency());
 
@@ -175,7 +175,8 @@ void StreamStatisticianImpl::UpdateJitter(const RtpPacketReceived& packet,
   if (time_diff_samples < 5 * kVideoPayloadTypeFrequency &&
       time_diff_samples > -5 * kVideoPayloadTypeFrequency) {
     // Note we calculate in Q4 to avoid using float.
-    int32_t jitter_diff_q4 = (std::abs(time_diff_samples) << 4) - jitter_q4_;
+    int32_t jitter_diff_q4 =
+        (std::abs(time_diff_samples) << 4) - static_cast<int32_t>(jitter_q4_);
     jitter_q4_ += ((jitter_diff_q4 + 8) >> 4);
   }
 }
@@ -328,7 +329,8 @@ bool StreamStatisticianImpl::IsRetransmitOfOldPacket(
   // 2 times the standard deviation => 95% confidence.
   // Min max_delay is 1ms.
   TimeDelta max_delay = std::max(
-      TimeDelta::Seconds(2 * jitter_std / frequency_hz), TimeDelta::Millis(1));
+      TimeDelta::Seconds(2 * jitter_std / static_cast<float>(frequency_hz)),
+      TimeDelta::Millis(1));
 
   return time_diff > rtp_time_stamp_diff + max_delay;
 }

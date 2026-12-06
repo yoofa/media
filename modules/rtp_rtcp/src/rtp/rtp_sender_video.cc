@@ -107,7 +107,6 @@ bool IsBaseLayer(const RTPVideoHeader& video_header) {
     case VideoCodecType::kVideoCodecH264:
       // TODO(kron): Implement logic for H264 once WebRTC supports temporal
       // layers for H264.
-      break;
     // These codecs do not have codec-specifics, from which we can fetch
     // temporal index.
     case VideoCodecType::kVideoCodecH265:
@@ -169,7 +168,8 @@ void RTPSenderVideo::LogAndSendToNetwork(
     // unpacketized.
     if (packetized_payload_size >= encoder_output_size) {
       post_encode_overhead_bitrate_.Update(
-          packetized_payload_size - encoder_output_size, clock_->CurrentTime());
+          static_cast<int64_t>(packetized_payload_size - encoder_output_size),
+          clock_->CurrentTime());
     }
   }
 
@@ -229,9 +229,9 @@ void RTPSenderVideo::SetVideoStructureInternal(
     // When setting different video structure make sure structure_id is updated
     // so that templates from different structures do not collide.
     static constexpr int32_t kMaxTemplates = 64;
-    structure_id =
+    structure_id = static_cast<int32_t>(
         (video_structure_->structure_id + video_structure_->templates.size()) %
-        kMaxTemplates;
+        kMaxTemplates);
   }
 
   video_structure_ =
@@ -342,14 +342,15 @@ void RTPSenderVideo::AddRtpHeaderExtensions(const RTPVideoHeader& video_header,
       DependencyDescriptor descriptor;
       descriptor.first_packet_in_frame = first_packet;
       descriptor.last_packet_in_frame = last_packet;
-      descriptor.frame_number = video_header.generic->frame_id & 0xFFFF;
+      descriptor.frame_number =
+          static_cast<int32_t>(video_header.generic->frame_id & 0xFFFF);
       descriptor.frame_dependencies.spatial_id =
           video_header.generic->spatial_index;
       descriptor.frame_dependencies.temporal_id =
           video_header.generic->temporal_index;
       for (int64_t dep : video_header.generic->dependencies) {
         descriptor.frame_dependencies.frame_diffs.push_back(
-            video_header.generic->frame_id - dep);
+            static_cast<int32_t>(video_header.generic->frame_id - dep));
       }
       // Convert std::vector to absl::InlinedVector
       descriptor.frame_dependencies.chain_diffs.assign(
@@ -383,7 +384,10 @@ void RTPSenderVideo::AddRtpHeaderExtensions(const RTPVideoHeader& video_header,
           active_decode_targets_tracker_.ActiveChainsBitmask(), descriptor);
 
       // Remove the temporary shared ownership.
-      descriptor.attached_structure.release();
+      FrameDependencyStructure* const released_structure =
+          descriptor.attached_structure.release();
+      AVE_DCHECK(released_structure == nullptr ||
+                 released_structure == video_structure_.get());
     }
 
     // Do not use generic frame descriptor when dependency descriptor is stored.
@@ -501,12 +505,12 @@ bool RTPSenderVideo::SendVideo(int32_t payload_type,
 
   // Maximum size of packet including rtp headers.
   // Extra space left in case packet will be resent using fec or rtx.
-  int32_t packet_capacity = rtp_sender_->MaxRtpPacketSize();
+  auto packet_capacity = static_cast<int32_t>(rtp_sender_->MaxRtpPacketSize());
   if (use_fec) {
-    packet_capacity -= FecPacketOverhead();
+    packet_capacity -= static_cast<int32_t>(FecPacketOverhead());
   }
   if (allow_retransmission) {
-    packet_capacity -= rtp_sender_->RtxPacketOverhead();
+    packet_capacity -= static_cast<int32_t>(rtp_sender_->RtxPacketOverhead());
   }
 
   std::unique_ptr<RtpPacketToSend> single_packet = rtp_sender_->AllocatePacket(
@@ -582,19 +586,20 @@ bool RTPSenderVideo::SendVideo(int32_t payload_type,
   AVE_DCHECK_GT(packet_capacity,
                 static_cast<int32_t>(last_packet->headers_size()));
   RtpPacketizer::PayloadSizeLimits limits;
-  limits.max_payload_len = packet_capacity - middle_packet->headers_size();
+  limits.max_payload_len =
+      packet_capacity - static_cast<int32_t>(middle_packet->headers_size());
 
   AVE_DCHECK_GE(single_packet->headers_size(), middle_packet->headers_size());
-  limits.single_packet_reduction_len =
-      single_packet->headers_size() - middle_packet->headers_size();
+  limits.single_packet_reduction_len = static_cast<int32_t>(
+      single_packet->headers_size() - middle_packet->headers_size());
 
   AVE_DCHECK_GE(first_packet->headers_size(), middle_packet->headers_size());
-  limits.first_packet_reduction_len =
-      first_packet->headers_size() - middle_packet->headers_size();
+  limits.first_packet_reduction_len = static_cast<int32_t>(
+      first_packet->headers_size() - middle_packet->headers_size());
 
   AVE_DCHECK_GE(last_packet->headers_size(), middle_packet->headers_size());
-  limits.last_packet_reduction_len =
-      last_packet->headers_size() - middle_packet->headers_size();
+  limits.last_packet_reduction_len = static_cast<int32_t>(
+      last_packet->headers_size() - middle_packet->headers_size());
 
   bool has_generic_descriptor =
       first_packet->HasExtension<RtpGenericFrameDescriptorExtension00>() ||

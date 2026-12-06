@@ -65,11 +65,9 @@ std::shared_ptr<AudioDevice> AudioDevice::CreateAudioDevice(
     }
 #endif
 
-    case PlatformType::kDefault: {
-      break;
-    }
-    default:
-    case PlatformType::kDummy: {
+    case PlatformType::kDefault:
+    case PlatformType::kDummy:
+    default: {
       break;
     }
   }

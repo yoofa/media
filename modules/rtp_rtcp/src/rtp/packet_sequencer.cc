@@ -90,9 +90,9 @@ void PacketSequencer::UpdateLastPacketState(const RtpPacketToSend& packet) {
   // disabled.
   if (packet.is_red()) {
     AVE_DCHECK_GE(packet.payload_size(), kRedForFecHeaderLength);
-    last_payload_type_ = packet.PayloadBuffer()[0];
+    last_payload_type_ = static_cast<int8_t>(packet.PayloadBuffer()[0]);
   } else {
-    last_payload_type_ = packet.PayloadType();
+    last_payload_type_ = static_cast<int8_t>(packet.PayloadType());
   }
   // Save timestamps to generate timestamp field and extensions for the padding.
   last_rtp_timestamp_ = packet.Timestamp();

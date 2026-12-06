@@ -16,13 +16,14 @@
 // These packet masks are currently defined to protect up to 12 media packets.
 
 #include <cstdint>
+#include <span>
 
 namespace ave {
 namespace media {
 namespace rtp_rtcp {
 namespace fec_private_tables {
 
-extern const uint8_t kPacketMaskBurstyTbl[];
+extern const std::span<const uint8_t> kPacketMaskBurstyTbl;
 
 }  // namespace fec_private_tables
 }  // namespace rtp_rtcp

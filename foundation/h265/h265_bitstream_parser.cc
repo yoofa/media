@@ -134,7 +134,7 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
         H265::Log2Ceiling(pic_height_in_ctbs_y * pic_width_in_ctbs_y);
     TRUE_OR_RETURN(slice_segment_address_bits !=
                    std::numeric_limits<uint32_t>::max());
-    slice_reader.ConsumeBits(slice_segment_address_bits);
+    slice_reader.ConsumeBits(static_cast<int>(slice_segment_address_bits));
   }
 
   if (dependent_slice_segment_flag == 0) {
@@ -165,7 +165,7 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
       // slice_pic_order_cnt_lsb: u(v)
       uint32_t slice_pic_order_cnt_lsb_bits =
           sps->log2_max_pic_order_cnt_lsb_minus4 + 4;
-      slice_reader.ConsumeBits(slice_pic_order_cnt_lsb_bits);
+      slice_reader.ConsumeBits(static_cast<int>(slice_pic_order_cnt_lsb_bits));
       // short_term_ref_pic_set_sps_flag: u(1)
       short_term_ref_pic_set_sps_flag = slice_reader.Read<bool>();
       if (!short_term_ref_pic_set_sps_flag) {
@@ -188,8 +188,9 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
           short_term_ref_pic_set_idx_bits++;
         }
         if (short_term_ref_pic_set_idx_bits > 0) {
-          short_term_ref_pic_set_idx = static_cast<uint32_t>(
-              slice_reader.ReadBits(short_term_ref_pic_set_idx_bits));
+          short_term_ref_pic_set_idx =
+              static_cast<uint32_t>(slice_reader.ReadBits(
+                  static_cast<int>(short_term_ref_pic_set_idx_bits)));
           IN_RANGE_OR_RETURN(short_term_ref_pic_set_idx, 0,
                              sps->num_short_term_ref_pic_sets - 1);
         }
@@ -214,8 +215,8 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
               // lt_idx_sps: u(v)
               uint32_t lt_idx_sps_bits =
                   H265::Log2Ceiling(sps->num_long_term_ref_pics_sps);
-              lt_idx_sps =
-                  static_cast<uint32_t>(slice_reader.ReadBits(lt_idx_sps_bits));
+              lt_idx_sps = static_cast<uint32_t>(
+                  slice_reader.ReadBits(static_cast<int>(lt_idx_sps_bits)));
               IN_RANGE_OR_RETURN(lt_idx_sps, 0,
                                  sps->num_long_term_ref_pics_sps - 1);
             }
@@ -225,7 +226,7 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
             // poc_lsb_lt: u(v)
             uint32_t poc_lsb_lt_bits =
                 sps->log2_max_pic_order_cnt_lsb_minus4 + 4;
-            slice_reader.ConsumeBits(poc_lsb_lt_bits);
+            slice_reader.ConsumeBits(static_cast<int>(poc_lsb_lt_bits));
             // used_by_curr_pic_lt_flag: u(1)
             used_by_curr_pic_lt_flag[i] = slice_reader.Read<bool>();
           }
@@ -233,8 +234,8 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
           bool delta_poc_msb_present_flag = slice_reader.Read<bool>();
           if (delta_poc_msb_present_flag) {
             // delta_poc_msb_cycle_lt: ue(v)
-            int32_t delta_poc_msb_cycle_lt =
-                slice_reader.ReadExponentialGolomb();
+            auto delta_poc_msb_cycle_lt =
+                static_cast<int32_t>(slice_reader.ReadExponentialGolomb());
             IN_RANGE_OR_RETURN(
                 delta_poc_msb_cycle_lt, 0,
                 std::pow(2, 32 - sps->log2_max_pic_order_cnt_lsb_minus4 - 4));
@@ -326,7 +327,7 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
         if (ref_pic_list_modification_flag_l0) {
           for (uint32_t i = 0; i < num_ref_idx_l0_active_minus1; i++) {
             // list_entry_l0: u(v)
-            slice_reader.ConsumeBits(list_entry_bits);
+            slice_reader.ConsumeBits(static_cast<int>(list_entry_bits));
           }
         }
         if (slice_type == H265::SliceType::kB) {
@@ -335,7 +336,7 @@ H265BitstreamParser::Result H265BitstreamParser::ParseNonParameterSetNalu(
           if (ref_pic_list_modification_flag_l1) {
             for (uint32_t i = 0; i < num_ref_idx_l1_active_minus1; i++) {
               // list_entry_l1: u(v)
-              slice_reader.ConsumeBits(list_entry_bits);
+              slice_reader.ConsumeBits(static_cast<int>(list_entry_bits));
             }
           }
         }

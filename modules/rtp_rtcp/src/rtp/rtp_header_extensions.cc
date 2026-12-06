@@ -543,52 +543,62 @@ size_t ColorSpaceExtension::ParseHdrMetadata(std::span<const uint8_t> data,
   size_t offset = 0;
   // Parse mastering metadata if present
   hdr_metadata->mastering_metadata.luminance_max =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kLuminanceMaxDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.luminance_min =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kLuminanceMinDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_r.x =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_r.y =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_g.x =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_g.y =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_b.x =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.primary_b.y =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.white_point.x =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 
   hdr_metadata->mastering_metadata.white_point.y =
-      ByteReader<uint16_t>::ReadBigEndian(data.data() + offset) *
+      static_cast<float>(
+          ByteReader<uint16_t>::ReadBigEndian(data.data() + offset)) *
       (1.0f / kChromaticityDenominator);
   offset += 2;
 

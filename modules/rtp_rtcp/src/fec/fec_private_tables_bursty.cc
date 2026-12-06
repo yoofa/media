@@ -10,6 +10,9 @@
 
 #include "media/modules/rtp_rtcp/src/fec/fec_private_tables_bursty.h"
 
+#include <array>
+#include <span>
+
 namespace {
 // clang-format off
 #define kMaskBursty1_1 \
@@ -642,7 +645,8 @@ namespace media {
 namespace rtp_rtcp {
 namespace fec_private_tables {
 
-const uint8_t kPacketMaskBurstyTbl[] = {
+namespace {
+constexpr auto kPacketMaskBurstyData = std::to_array<uint8_t>({
     12,
     kPacketMaskBursty1,
     kPacketMaskBursty2,
@@ -656,7 +660,10 @@ const uint8_t kPacketMaskBurstyTbl[] = {
     kPacketMaskBursty10,
     kPacketMaskBursty11,
     kPacketMaskBursty12,
-};
+});
+}  // namespace
+
+const std::span<const uint8_t> kPacketMaskBurstyTbl = kPacketMaskBurstyData;
 
 }  // namespace fec_private_tables
 }  // namespace rtp_rtcp

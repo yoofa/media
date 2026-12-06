@@ -49,10 +49,10 @@ std::string NormalizeMimeType(std::string_view mime_type) {
   const size_t last = mime_type.find_last_not_of(" \t\r\n");
 
   std::string normalized(mime_type.substr(first, last - first + 1));
-  std::transform(normalized.begin(), normalized.end(), normalized.begin(),
-                 [](unsigned char character) {
-                   return static_cast<char>(std::tolower(character));
-                 });
+  std::ranges::transform(normalized, normalized.begin(),
+                         [](unsigned char character) {
+                           return static_cast<char>(std::tolower(character));
+                         });
   return normalized;
 }
 
@@ -98,16 +98,22 @@ std::shared_ptr<Demuxer> CreateAndInit(
 
 const std::array<DemuxerCandidate, 4>& GetCandidates() {
   static const std::array<DemuxerCandidate, 4> candidates = {{
-      {"Mpeg2TsDemuxer", &Mpeg2TsDemuxer::Sniff,
-       &Mpeg2TsDemuxer::SupportedContainerMimeTypes,
-       &CreateAndInit<Mpeg2TsDemuxer>},
-      {"Mpeg2PsDemuxer", &Mpeg2PsDemuxer::Sniff,
-       &Mpeg2PsDemuxer::SupportedContainerMimeTypes,
-       &CreateAndInit<Mpeg2PsDemuxer>},
-      {"Mp4Demuxer", &Mp4Demuxer::Sniff,
-       &Mp4Demuxer::SupportedContainerMimeTypes, &CreateAndInit<Mp4Demuxer>},
-      {"MkvDemuxer", &MkvDemuxer::Sniff,
-       &MkvDemuxer::SupportedContainerMimeTypes, &CreateAndInit<MkvDemuxer>},
+      {.name = "Mpeg2TsDemuxer",
+       .sniff = &Mpeg2TsDemuxer::Sniff,
+       .supported_mime_types = &Mpeg2TsDemuxer::SupportedContainerMimeTypes,
+       .create_and_init = &CreateAndInit<Mpeg2TsDemuxer>},
+      {.name = "Mpeg2PsDemuxer",
+       .sniff = &Mpeg2PsDemuxer::Sniff,
+       .supported_mime_types = &Mpeg2PsDemuxer::SupportedContainerMimeTypes,
+       .create_and_init = &CreateAndInit<Mpeg2PsDemuxer>},
+      {.name = "Mp4Demuxer",
+       .sniff = &Mp4Demuxer::Sniff,
+       .supported_mime_types = &Mp4Demuxer::SupportedContainerMimeTypes,
+       .create_and_init = &CreateAndInit<Mp4Demuxer>},
+      {.name = "MkvDemuxer",
+       .sniff = &MkvDemuxer::Sniff,
+       .supported_mime_types = &MkvDemuxer::SupportedContainerMimeTypes,
+       .create_and_init = &CreateAndInit<MkvDemuxer>},
   }};
   return candidates;
 }

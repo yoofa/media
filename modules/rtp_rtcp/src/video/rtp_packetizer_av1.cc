@@ -114,7 +114,7 @@ std::vector<RtpPacketizerAv1::Obu> RtpPacketizerAv1::ParseObus(
           reinterpret_cast<const uint8_t*>(payload_reader.Data()), size);
       payload_reader.Consume(size);
     }
-    obu.size += obu.payload.size();
+    obu.size += static_cast<int32_t>(obu.payload.size());
     // Skip obus that shouldn't be transfered over rtp.
     int32_t obu_type = ObuType(obu.header);
     if (obu_type != kObuTypeTemporalDelimiter &&  //
@@ -329,7 +329,8 @@ std::vector<RtpPacketizerAv1::Packet> RtpPacketizerAv1::PacketizeAboutEqually(
     size_t size_reduction = packet_size_left_unused / packets.size();
     AVE_DCHECK_GT(limits.max_payload_len, size_reduction);
     AVE_DCHECK_GT(size_reduction, kBytesOverheadEvenDistribution);
-    limits.max_payload_len -= (size_reduction - kBytesOverheadEvenDistribution);
+    limits.max_payload_len -=
+        static_cast<int32_t>(size_reduction - kBytesOverheadEvenDistribution);
     if (limits.max_payload_len - limits.last_packet_reduction_len < 3 ||
         limits.max_payload_len - limits.first_packet_reduction_len < 3) {
       return packets;

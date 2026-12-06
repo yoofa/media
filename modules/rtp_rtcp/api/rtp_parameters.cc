@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -24,11 +25,11 @@ namespace rtp_rtcp {
 
 // Common codec names
 namespace cricket {
-constexpr char kRtxCodecName[] = "rtx";
-constexpr char kRedCodecName[] = "red";
-constexpr char kUlpfecCodecName[] = "ulpfec";
-constexpr char kFlexfecCodecName[] = "flexfec-03";
-constexpr char kComfortNoiseCodecName[] = "CN";
+constexpr std::string_view kRtxCodecName = "rtx";
+constexpr std::string_view kRedCodecName = "red";
+constexpr std::string_view kUlpfecCodecName = "ulpfec";
+constexpr std::string_view kFlexfecCodecName = "flexfec-03";
+constexpr std::string_view kComfortNoiseCodecName = "CN";
 }  // namespace cricket
 
 const char* DegradationPreferenceToString(
@@ -143,28 +144,6 @@ std::string RtpExtension::ToString() const {
   sb << '}';
   return sb.str();
 }
-
-constexpr char RtpExtension::kEncryptHeaderExtensionsUri[];
-constexpr char RtpExtension::kAudioLevelUri[];
-constexpr char RtpExtension::kTimestampOffsetUri[];
-constexpr char RtpExtension::kAbsSendTimeUri[];
-constexpr char RtpExtension::kAbsoluteCaptureTimeUri[];
-constexpr char RtpExtension::kVideoRotationUri[];
-constexpr char RtpExtension::kVideoContentTypeUri[];
-constexpr char RtpExtension::kVideoTimingUri[];
-constexpr char RtpExtension::kGenericFrameDescriptorUri00[];
-constexpr char RtpExtension::kDependencyDescriptorUri[];
-constexpr char RtpExtension::kVideoLayersAllocationUri[];
-constexpr char RtpExtension::kTransportSequenceNumberUri[];
-constexpr char RtpExtension::kTransportSequenceNumberV2Uri[];
-constexpr char RtpExtension::kPlayoutDelayUri[];
-constexpr char RtpExtension::kColorSpaceUri[];
-constexpr char RtpExtension::kMidUri[];
-constexpr char RtpExtension::kRidUri[];
-constexpr char RtpExtension::kRepairedRidUri[];
-constexpr char RtpExtension::kVideoFrameTrackingIdUri[];
-constexpr char RtpExtension::kCsrcAudioLevelsUri[];
-constexpr char RtpExtension::kCorruptionDetectionUri[];
 
 constexpr int32_t RtpExtension::kMinId;
 constexpr int32_t RtpExtension::kMaxId;

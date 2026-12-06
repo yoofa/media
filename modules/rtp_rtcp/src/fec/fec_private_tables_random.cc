@@ -10,6 +10,9 @@
 
 #include "media/modules/rtp_rtcp/src/fec/fec_private_tables_random.h"
 
+#include <array>
+#include <span>
+
 namespace {
 // clang-format off
 #define kMaskRandom1_1 \
@@ -642,7 +645,8 @@ namespace media {
 namespace rtp_rtcp {
 namespace fec_private_tables {
 
-const uint8_t kPacketMaskRandomTbl[] = {
+namespace {
+constexpr auto kPacketMaskRandomData = std::to_array<uint8_t>({
     12,
     kPacketMaskRandom1,  // 2 byte entries.
     kPacketMaskRandom2,
@@ -656,7 +660,10 @@ const uint8_t kPacketMaskRandomTbl[] = {
     kPacketMaskRandom10,
     kPacketMaskRandom11,
     kPacketMaskRandom12,
-};
+});
+}  // namespace
+
+const std::span<const uint8_t> kPacketMaskRandomTbl = kPacketMaskRandomData;
 
 }  // namespace fec_private_tables
 }  // namespace rtp_rtcp

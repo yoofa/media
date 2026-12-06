@@ -11,6 +11,7 @@
 #include "ts_parser.h"
 
 #include <cstring>
+#include <utility>
 
 #include "base/ave_config.h"
 #include "base/logging.h"
@@ -203,7 +204,7 @@ class TSParser::Stream {
                  BitReader* br,
                  TSParser::SyncEvent* event) {
     if (expected_continuity_counter_ >= 0 &&
-        (unsigned)expected_continuity_counter_ != continuity_counter) {
+        std::cmp_not_equal(expected_continuity_counter_, continuity_counter)) {
       AVE_LOG(LS_VERBOSE) << "Discontinuity on stream PID " << elementary_pid_;
       payload_started_ = false;
       if (pes_buffer_) {
@@ -212,7 +213,8 @@ class TSParser::Stream {
       expected_continuity_counter_ = -1;
     }
 
-    expected_continuity_counter_ = (continuity_counter + 1) & 0x0f;
+    expected_continuity_counter_ =
+        static_cast<int32_t>((continuity_counter + 1) & 0x0f);
 
     if (payload_unit_start_indicator) {
       // A PES normally spans several TS packets. Do not pass individual TS
@@ -383,7 +385,7 @@ class TSParser::Stream {
       int64_t time_us = -1;
       if (pts_dts_flags == 2 || pts_dts_flags == 3) {
         // Convert 90kHz PTS to microseconds
-        time_us = (pts * 1000000LL) / 90000;
+        time_us = static_cast<int64_t>((pts * 1000000ULL) / 90000);
         if (parser_ != nullptr &&
             (parser_->flags_ & TS_TIMESTAMPS_ARE_ABSOLUTE) == 0) {
           if (!parser_->time_offset_valid_) {
@@ -483,8 +485,8 @@ class TSParser::Program {
   bool ParsePID(unsigned pid,
                 unsigned continuity_counter,
                 unsigned payload_unit_start_indicator,
-                unsigned transport_scrambling_control,
-                unsigned random_access_indicator,
+                unsigned /*transport_scrambling_control*/,
+                unsigned /*random_access_indicator*/,
                 BitReader* br,
                 status_t* err,
                 TSParser::SyncEvent* event) {
@@ -551,9 +553,8 @@ class TSParser::Program {
 
   bool HasSource(TSParser::SourceType type) const {
     for (const auto& pair : streams_) {
-      if (type == TSParser::VIDEO && pair.second->IsVideo()) {
-        return true;
-      } else if (type == TSParser::AUDIO && pair.second->IsAudio()) {
+      if ((type == TSParser::VIDEO && pair.second->IsVideo()) ||
+          (type == TSParser::AUDIO && pair.second->IsAudio())) {
         return true;
       }
     }
@@ -639,7 +640,10 @@ class TSParser::Program {
 
 // TSParser implementation
 TSParser::SyncEvent::SyncEvent(int64_t offset)
-    : has_returned_data_(false), offset_(offset), time_us_(0) {}
+    : has_returned_data_(false),
+      offset_(offset),
+      time_us_(0),
+      type_(NUM_SOURCE_TYPES) {}
 
 void TSParser::SyncEvent::Init(int64_t offset,
                                std::shared_ptr<PacketSource> source,
@@ -663,13 +667,12 @@ TSParser::TSParser(uint32_t flags)
       time_offset_us_(0),
       last_recovered_pts_(0),
       num_ts_packets_parsed_(0),
-      num_pcrs_(0) {
-  pcr_[0] = pcr_[1] = 0;
-  pcr_bytes_[0] = pcr_bytes_[1] = 0;
-  system_time_us_[0] = system_time_us_[1] = 0;
-}
+      pcr_{0, 0},
+      pcr_bytes_{0, 0},
+      system_time_us_{0, 0},
+      num_pcrs_(0) {}
 
-TSParser::~TSParser() {}
+TSParser::~TSParser() = default;
 
 status_t TSParser::FeedTSPacket(const void* data,
                                 size_t size,
@@ -742,7 +745,7 @@ status_t TSParser::ParsePID(BitReader* br,
   }
 
   // Check if this is a PMT or stream PID
-  status_t err;
+  status_t err = OK;
   for (auto& program : programs_) {
     if (program->ParsePSISection(pid, payload_unit_start_indicator, br, &err)) {
       return err;
@@ -808,7 +811,7 @@ void TSParser::ParseProgramAssociationTable(BitReader* br) {
 }
 
 status_t TSParser::ParseAdaptationField(BitReader* br,
-                                        unsigned pid,
+                                        unsigned /*pid*/,
                                         unsigned* random_access_indicator) {
   *random_access_indicator = 0;
 

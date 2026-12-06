@@ -29,10 +29,10 @@ PacketSource::PacketSource(std::shared_ptr<MediaMeta> meta)
       latest_enqueued_meta_(nullptr),
       latest_dequeued_meta_(nullptr) {
   SetFormat(meta);
-  discontinuity_segments_.push_back(DiscontinuitySegment());
+  discontinuity_segments_.emplace_back();
 }
 
-PacketSource::~PacketSource() {}
+PacketSource::~PacketSource() = default;
 
 void PacketSource::SetFormat(std::shared_ptr<MediaMeta> meta) {
   is_audio_ = false;
@@ -179,7 +179,7 @@ void PacketSource::QueueDiscontinuity(DiscontinuityType type,
     return;
   }
 
-  discontinuity_segments_.push_back(DiscontinuitySegment());
+  discontinuity_segments_.emplace_back();
 
   AVE_LOG(LS_INFO) << "Queueing a discontinuity";
 
@@ -312,7 +312,7 @@ void PacketSource::Clear() {
   latest_enqueued_meta_ = nullptr;
   latest_dequeued_meta_ = nullptr;
   discontinuity_segments_.clear();
-  discontinuity_segments_.push_back(DiscontinuitySegment());
+  discontinuity_segments_.emplace_back();
 }
 
 }  // namespace mpeg2ts

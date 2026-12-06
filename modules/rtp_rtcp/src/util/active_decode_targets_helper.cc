@@ -68,7 +68,7 @@ void ActiveDecodeTargetsHelper::OnFrame(
     bool is_keyframe,
     int64_t frame_id,
     std::span<const int32_t> chain_diffs) {
-  const int32_t num_chains = chain_diffs.size();
+  const auto num_chains = static_cast<int32_t>(chain_diffs.size());
   if (num_chains == 0) {
     // Avoid printing the warning
     // when already printed the warning for the same active decode targets, or
@@ -97,8 +97,8 @@ void ActiveDecodeTargetsHelper::OnFrame(
     unsent_on_chain_.reset();
   } else {
     // Update state assuming previous frame was sent.
-    unsent_on_chain_ &=
-        ~LastSendOnChain(frame_id - last_frame_id_, chain_diffs);
+    unsent_on_chain_ &= ~LastSendOnChain(
+        static_cast<int32_t>(frame_id - last_frame_id_), chain_diffs);
   }
   // Save for the next call to OnFrame.
   // Though usually `frame_id == last_frame_id_ + 1`, it might not be so when

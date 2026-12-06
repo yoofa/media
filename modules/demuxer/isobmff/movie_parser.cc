@@ -108,11 +108,13 @@ status_t MovieParser::ParseMoov(off64_t offset,
         break;
 
       case FOURCC_mvex:
-        if (header.size > end - pos)
+        if (header.size > end - pos) {
           return ERROR_MALFORMED;
+        }
         err = isobmff::ReadFragmentDefaults(data_source_, header, fragments);
-        if (err != OK)
+        if (err != OK) {
           return err;
+        }
         break;
 
       case FOURCC_mvhd:
@@ -128,8 +130,9 @@ status_t MovieParser::ParseMoov(off64_t offset,
   }
 
   for (const auto& track : tracks_) {
-    if (track.id == 0)
+    if (track.id == 0) {
       continue;
+    }
     auto& fragment = fragments[track.id];
     fragment.timescale = track.timescale;
     if (track.sample_table) {
@@ -304,8 +307,9 @@ status_t MovieParser::ParseMdhd(off64_t offset, off64_t size, Track* track) {
     if (!data_source_->GetUInt64(pos, &duration)) {
       return ERROR_IO;
     }
-    if (duration == UINT64_MAX)
+    if (duration == UINT64_MAX) {
       duration = 0;
+    }
   } else {
     // version 0: 4+4+4+4 = creation_time + modification_time + timescale +
     // duration
@@ -329,8 +333,9 @@ status_t MovieParser::ParseMdhd(off64_t offset, off64_t size, Track* track) {
   }
 
   track->timescale = timescale;
-  if (track->sample_table)
+  if (track->sample_table) {
     track->sample_table->SetTimescale(timescale);
+  }
   const uint64_t seconds = duration / timescale;
   const uint64_t fractional_us = duration % timescale * 1'000'000 / timescale;
   if (seconds >
@@ -395,8 +400,9 @@ status_t MovieParser::ParseStbl(off64_t offset, off64_t size, Track* track) {
       break;
     }
 
-    if (header.size > end - pos)
+    if (header.size > end - pos) {
       return ERROR_MALFORMED;
+    }
     if (!track->sample_table && header.type != FOURCC_stsd) {
       pos += header.size;
       continue;
@@ -974,18 +980,22 @@ status_t ParseMovie(DataSourceBase* source,
 
 status_t ParseInitializationSegment(DataSourceBase* source, Movie& movie) {
   off64_t size = 0;
-  if (source->GetSize(&size) != OK)
+  if (source->GetSize(&size) != OK) {
     return ERROR_IO;
+  }
   for (off64_t offset = 0; size - offset >= 8;) {
     BoxHeader box{};
-    if (ReadBoxHeader(source, offset, &box) != OK || box.size > size - offset)
+    if (ReadBoxHeader(source, offset, &box) != OK || box.size > size - offset) {
       return ERROR_MALFORMED;
+    }
     if (box.type == FOURCC_moov) {
       const status_t err = ParseMovie(source, box, false, movie);
-      if (err != OK)
+      if (err != OK) {
         return err;
-      if (movie.tracks.empty())
+      }
+      if (movie.tracks.empty()) {
         return ERROR_MALFORMED;
+      }
       return OK;
     }
     offset += box.size;
@@ -998,8 +1008,9 @@ status_t ReadIndexedSample(DataSourceBase* source,
                            const MediaMeta& format,
                            std::shared_ptr<media::MediaFrame>& frame) {
   frame = media::MediaFrame::CreateShared(sample.size, format.stream_type());
-  if (!frame)
+  if (!frame) {
     return NO_MEMORY;
+  }
   if (!std::cmp_equal(source->ReadAt(sample.offset, frame->data(), sample.size),
                       sample.size)) {
     return ERROR_IO;

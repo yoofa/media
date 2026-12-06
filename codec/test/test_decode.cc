@@ -6,6 +6,7 @@
  */
 
 #include <getopt.h>
+#include <iostream>
 #include <memory>
 #include <string>
 
@@ -18,24 +19,21 @@
 #include "test_codec_helper.h"
 
 using ave::status_t;
-using ave::media::CHANNEL_LAYOUT_STEREO;
 using ave::media::CodecFactory;
 using ave::media::MediaMeta;
 using ave::media::test::DummyCodecFactory;
 using ave::media::test::TestCodecRunner;
 
 void PrintUsage(const char* program) {
-  fprintf(
-      stderr,
-      "Usage: %s [options] <input_file> <output_file>\n"
-      "Options:\n"
-      "  -c <codec>      Codec factory to use (ffmpeg, nmediacodec. dummy)\n"
-      "  -m <mime>       MIME type (audio/aac, video/h264, etc)\n"
-      "  -w <width>      Video width\n"
-      "  -h <height>     Video height\n"
-      "  -r <rate>       Sample rate for audio\n"
-      "  -n <channels>   Number of channels for audio\n",
-      program);
+  std::cerr
+      << "Usage: " << program << " [options] <input_file> <output_file>\n"
+      << "Options:\n"
+      << "  -c <codec>      Codec factory to use (ffmpeg, nmediacodec. dummy)\n"
+      << "  -m <mime>       MIME type (audio/aac, video/h264, etc)\n"
+      << "  -w <width>      Video width\n"
+      << "  -h <height>     Video height\n"
+      << "  -r <rate>       Sample rate for audio\n"
+      << "  -n <channels>   Number of channels for audio\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -121,7 +119,7 @@ int main(int argc, char* argv[]) {
   // Create media format
   auto format = MediaMeta::CreatePtr();
 
-  const bool is_video = mime.substr(0, 5) == "video";
+  const bool is_video = mime.starts_with("video");
 
   if (is_video) {
     format->SetWidth(width);
@@ -141,11 +139,11 @@ int main(int argc, char* argv[]) {
 
   // Create input/output callbacks
   auto input_cb = [in_fp](uint8_t* data, size_t size) -> ssize_t {
-    return fread(data, 1, size, in_fp);
+    return static_cast<ssize_t>(fread(data, 1, size, in_fp));
   };
 
   auto output_cb = [out_fp](const uint8_t* data, size_t size) -> ssize_t {
-    return fwrite(data, 1, size, out_fp);
+    return static_cast<ssize_t>(fwrite(data, 1, size, out_fp));
   };
 
   // Create test runner

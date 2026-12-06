@@ -47,12 +47,12 @@ AAudioAudioTrack::~AAudioAudioTrack() {
 }
 
 bool AAudioAudioTrack::ready() const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   return stream_ != nullptr;
 }
 
 ssize_t AAudioAudioTrack::bufferSize() const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_) {
     return 0;
   }
@@ -61,7 +61,7 @@ ssize_t AAudioAudioTrack::bufferSize() const {
 }
 
 ssize_t AAudioAudioTrack::frameCount() const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_) {
     return 0;
   }
@@ -99,7 +99,7 @@ uint32_t AAudioAudioTrack::sampleRate() const {
 }
 
 uint32_t AAudioAudioTrack::latency() const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_ || config_.sample_rate == 0) {
     return 0;
   }
@@ -117,7 +117,7 @@ float AAudioAudioTrack::msecsPerFrame() const {
 }
 
 status_t AAudioAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_ || !ts) {
     return -EINVAL;
   }
@@ -143,7 +143,7 @@ status_t AAudioAudioTrack::GetTimestamp(AudioTimestamp* ts) const {
 }
 
 int64_t AAudioAudioTrack::GetBufferDurationInUs() const {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_ || config_.sample_rate == 0) {
     return 0;
   }
@@ -176,7 +176,7 @@ int64_t AAudioAudioTrack::GetBufferDurationInUs() const {
 status_t AAudioAudioTrack::Open(audio_config_t config,
                                 AudioCallback cb,
                                 void* cookie) {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (stream_) {
     return -EEXIST;
   }
@@ -193,7 +193,7 @@ status_t AAudioAudioTrack::Open(audio_config_t config,
 }
 
 status_t AAudioAudioTrack::OpenLocked() {
-  const int32_t requested_capacity =
+  const auto requested_capacity =
       static_cast<int32_t>(static_cast<int64_t>(config_.sample_rate) *
                            kRequestedBufferDurationMs / 1000);
   const auto open_stream = [this, requested_capacity](
@@ -261,7 +261,7 @@ status_t AAudioAudioTrack::OpenLocked() {
 }
 
 status_t AAudioAudioTrack::Start() {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   return StartLocked();
 }
 
@@ -279,7 +279,7 @@ status_t AAudioAudioTrack::StartLocked() {
 }
 
 void AAudioAudioTrack::Stop() {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   started_ = false;
   if (!stream_) {
     return;
@@ -293,7 +293,7 @@ void AAudioAudioTrack::Stop() {
 }
 
 void AAudioAudioTrack::Flush() {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_) {
     return;
   }
@@ -333,7 +333,7 @@ bool AAudioAudioTrack::WaitForState(aaudio_stream_state_t target) {
 
 void AAudioAudioTrack::Pause() {
   started_ = false;
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_) {
     return;
   }
@@ -344,7 +344,7 @@ void AAudioAudioTrack::Close() {
   shutting_down_ = true;
   started_ = false;
   {
-    std::lock_guard<std::mutex> restart_lock(restart_mutex_);
+    std::scoped_lock restart_lock(restart_mutex_);
     if (restart_thread_.joinable()) {
       restart_thread_.request_stop();
     }
@@ -353,7 +353,7 @@ void AAudioAudioTrack::Close() {
     restart_thread_.join();
   }
 
-  std::lock_guard<std::mutex> stream_lock(stream_mutex_);
+  std::scoped_lock stream_lock(stream_mutex_);
   if (stream_) {
     (void)AAudioStream_requestStop(stream_);
     AAudioStream_close(stream_);
@@ -376,7 +376,7 @@ void AAudioAudioTrack::ScheduleRestartAfterDisconnect() {
 
   AVE_LOG(LS_INFO) << "AAudio output disconnected; scheduling restart";
 
-  std::lock_guard<std::mutex> restart_lock(restart_mutex_);
+  std::scoped_lock restart_lock(restart_mutex_);
   if (shutting_down_ || !started_) {
     restart_pending_ = false;
     return;
@@ -399,7 +399,7 @@ void AAudioAudioTrack::RestartAfterDisconnect(std::stop_token stop_token) {
   }
 
   {
-    std::lock_guard<std::mutex> stream_lock(stream_mutex_);
+    std::scoped_lock stream_lock(stream_mutex_);
     if (stop_token.stop_requested() || shutting_down_ || !started_) {
       restart_pending_ = false;
       return;
@@ -414,7 +414,7 @@ void AAudioAudioTrack::RestartAfterDisconnect(std::stop_token stop_token) {
   // its release completes can make policy select the primary output instead.
   std::this_thread::sleep_for(std::chrono::milliseconds(kRouteTeardownDelayMs));
   AVE_LOG(LS_INFO) << "Reopening AAudio output after device-route change";
-  std::lock_guard<std::mutex> stream_lock(stream_mutex_);
+  std::scoped_lock stream_lock(stream_mutex_);
   if (stop_token.stop_requested() || shutting_down_ || !started_) {
     restart_pending_ = false;
     return;
@@ -441,7 +441,7 @@ void AAudioAudioTrack::RestartAfterDisconnect(std::stop_token stop_token) {
 ssize_t AAudioAudioTrack::Write(const void* buffer,
                                 size_t size,
                                 bool blocking) {
-  std::lock_guard<std::mutex> lock(stream_mutex_);
+  std::scoped_lock lock(stream_mutex_);
   if (!stream_ || callback_) {
     return -EINVAL;  // callback mode doesn't use Write
   }

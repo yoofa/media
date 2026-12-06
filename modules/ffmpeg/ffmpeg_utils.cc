@@ -7,6 +7,7 @@
 
 #include "ffmpeg_utils.h"
 
+#include <cmath>
 #include <cstring>
 
 #include "base/attributes.h"
@@ -30,7 +31,7 @@ namespace ave {
 namespace media {
 namespace ffmpeg_utils {
 
-static const AVRational kMicrosBase = {1, 1000000};
+static const AVRational kMicrosBase = {.num = 1, .den = 1000000};
 
 int64_t ConvertFromTimeBase(const AVRational& time_base, int64_t pkt_pts) {
   return av_rescale_q(pkt_pts, time_base, kMicrosBase);
@@ -335,7 +336,7 @@ void ExtractMetaFromVideoStream(const AVStream* video_stream,
         {video_stream->time_base.num, video_stream->time_base.den});
   }
 
-  AVRational aspectRatio = {1, 1};
+  AVRational aspectRatio = {.num = 1, .den = 1};
   if (video_stream->sample_aspect_ratio.num) {
     aspectRatio = video_stream->sample_aspect_ratio;
   } else if (video_stream->codecpar->sample_aspect_ratio.num) {
@@ -353,7 +354,7 @@ void ExtractMetaFromVideoStream(const AVStream* video_stream,
   meta->SetColorSpace(color);
   const double fps = av_q2d(video_stream->avg_frame_rate);
   if (fps > 0 && fps <= INT32_MAX) {
-    meta->SetFrameRate(static_cast<int32_t>(fps + 0.5));
+    meta->SetFrameRate(static_cast<int32_t>(std::lround(fps)));
   }
 
   int32_t profile = video_stream->codecpar->profile;
@@ -493,7 +494,7 @@ void ConfigureAudioCodec(MediaMeta* format, AVCodecContext* codec_context) {
 
   // Pass codec extradata (e.g. AudioSpecificConfig for AAC)
   auto priv = format->private_data();
-  if (priv && priv->size() > 0) {
+  if (priv && !priv->empty()) {
     codec_context->extradata = static_cast<uint8_t*>(
         av_mallocz(priv->size() + AV_INPUT_BUFFER_PADDING_SIZE));
     if (codec_context->extradata) {
@@ -526,7 +527,7 @@ void ConfigureVideoCodec(MediaMeta* format, AVCodecContext* codec_context) {
 
   // Pass codec extradata (e.g. SPS/PPS for H.264)
   auto priv = format->private_data();
-  if (priv && priv->size() > 0) {
+  if (priv && !priv->empty()) {
     codec_context->extradata = static_cast<uint8_t*>(
         av_mallocz(priv->size() + AV_INPUT_BUFFER_PADDING_SIZE));
     if (codec_context->extradata) {

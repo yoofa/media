@@ -241,18 +241,16 @@ bool RTPSenderAudio::SendAudio(const RtpAudioFrame& frame) {
     return true;
   }
   if (frame.payload.empty()) {
-    if (frame.type == AudioFrameType::kEmptyFrame) {
-      // we don't send empty audio RTP packets
-      // no error since we use it to either drive DTMF when we use VAD, or
-      // enter DTX.
-      return true;
-    }
-    return false;
+    // we don't send empty audio RTP packets
+    // no error since we use it to either drive DTMF when we use VAD, or
+    // enter DTX.
+    return frame.type == AudioFrameType::kEmptyFrame;
   }
 
   std::unique_ptr<RtpPacketToSend> packet =
       rtp_sender_->AllocatePacket(frame.csrcs);
-  packet->SetMarker(MarkerBit(frame.type, frame.payload_id));
+  packet->SetMarker(
+      MarkerBit(frame.type, static_cast<int8_t>(frame.payload_id)));
   packet->SetPayloadType(frame.payload_id);
   packet->SetTimestamp(frame.rtp_timestamp);
   packet->set_capture_time(clock_->CurrentTime());
@@ -273,7 +271,7 @@ bool RTPSenderAudio::SendAudio(const RtpAudioFrame& frame) {
 
   {
     std::scoped_lock lock(send_audio_mutex_);
-    last_payload_type_ = frame.payload_id;
+    last_payload_type_ = static_cast<int8_t>(frame.payload_id);
   }
   packet->set_packet_type(RtpPacketMediaType::kAudio);
   packet->set_allow_retransmission(true);

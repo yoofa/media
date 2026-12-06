@@ -177,7 +177,7 @@ void TransportFeedback::LastChunk::AppendTo(
     deltas->insert(deltas->end(), size_, delta_sizes_[0]);
   } else {
     deltas->insert(deltas->end(), delta_sizes_.begin(),
-                   delta_sizes_.begin() + size_);
+                   delta_sizes_.begin() + static_cast<std::ptrdiff_t>(size_));
   }
 }
 

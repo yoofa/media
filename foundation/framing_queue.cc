@@ -6,6 +6,9 @@
  */
 
 #include "framing_queue.h"
+
+#include <array>
+
 #include "aac/aac_utils.h"
 #include "base/logging.h"
 #include "h264/avc_utils.h"
@@ -44,7 +47,7 @@ inline bool StartsNewAccessUnit(uint8_t nal_type, bool au_has_vcl) {
   return false;
 }
 
-const uint8_t kStartCode[] = {0x00, 0x00, 0x00, 0x01};
+constexpr std::array<uint8_t, 4> kStartCode = {0x00, 0x00, 0x00, 0x01};
 }  // namespace
 
 FramingQueue::FramingQueue(CodecType codec_type) : codec_type_(codec_type) {
@@ -141,7 +144,7 @@ status_t FramingQueue::ParseH264Frame() {
   if (result != OK) {
     // Compact consumed prefix from buffer
     if (data != nullptr && data != buffer_.data()) {
-      size_t consumed = data - buffer_.data();
+      const auto consumed = data - buffer_.data();
       buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
     }
     return result;
@@ -152,7 +155,7 @@ status_t FramingQueue::ParseH264Frame() {
     if (data == nullptr) {
       buffer_.clear();
     } else {
-      size_t consumed = data - buffer_.data();
+      const auto consumed = data - buffer_.data();
       buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
     }
     return OK;
@@ -174,7 +177,7 @@ status_t FramingQueue::ParseH264Frame() {
   // Skip AUD NALs themselves (they're just delimiters, not needed in output)
   if (nal_type != kNalTypeAud) {
     // Append start code + NAL to current access unit buffer
-    au_buf_.insert(au_buf_.end(), kStartCode, kStartCode + sizeof(kStartCode));
+    au_buf_.insert(au_buf_.end(), kStartCode.begin(), kStartCode.end());
     au_buf_.insert(au_buf_.end(), nal_start, nal_start + nal_size);
 
     if (IsVclNal(nal_type)) {
@@ -186,7 +189,7 @@ status_t FramingQueue::ParseH264Frame() {
   if (data == nullptr) {
     buffer_.clear();
   } else {
-    size_t consumed = data - buffer_.data();
+    const auto consumed = data - buffer_.data();
     buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
   }
 
@@ -208,7 +211,7 @@ status_t FramingQueue::ParseAACFrame() {
   if (result == INVALID_OPERATION) {
     // Invalid frame, skip and try again
     if (data != buffer_.data()) {
-      size_t consumed = data - buffer_.data();
+      const auto consumed = data - buffer_.data();
       buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
     }
     return ParseAACFrame();
@@ -216,7 +219,7 @@ status_t FramingQueue::ParseAACFrame() {
 
   if (result != OK) {
     if (data != buffer_.data()) {
-      size_t consumed = data - buffer_.data();
+      const auto consumed = data - buffer_.data();
       buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
     }
     return result;
@@ -233,7 +236,7 @@ status_t FramingQueue::ParseAACFrame() {
 
   frames_.push(frame);
 
-  size_t consumed = data - buffer_.data();
+  const auto consumed = data - buffer_.data();
   buffer_.erase(buffer_.begin(), buffer_.begin() + consumed);
 
   return OK;

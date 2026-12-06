@@ -160,7 +160,7 @@ std::span<const uint8_t> PacketMaskTable::LookUp(int32_t num_media_packets,
   if (num_media_packets <= 12) {
     return LookUpInFecTable(table_, num_media_packets - 1, num_fec_packets - 1);
   }
-  int32_t mask_length = static_cast<int32_t>(
+  auto mask_length = static_cast<int32_t>(
       PacketMaskSize(static_cast<size_t>(num_media_packets)));
 
   // Generate FEC code mask for {num_media_packets(M), num_fec_packets(N)} (use
@@ -242,8 +242,8 @@ void RemainingPacketProtection(int32_t num_media_packets,
   if (mode == kModeNoOverlap) {
     // sub_mask21
 
-    const int32_t res_mask_bytes =
-        PacketMaskSize(num_media_packets - num_fec_for_imp_packets);
+    const auto res_mask_bytes = static_cast<int32_t>(
+        PacketMaskSize(num_media_packets - num_fec_for_imp_packets));
 
     auto end_row = (num_fec_for_imp_packets + num_fec_remaining);
     std::span<const uint8_t> packet_mask_sub_21 = mask_table->LookUp(
@@ -278,7 +278,8 @@ void ImportantPacketProtection(int32_t num_fec_for_imp_packets,
                                int32_t num_mask_bytes,
                                uint8_t* packet_mask,
                                PacketMaskTable* mask_table) {
-  const int32_t num_imp_mask_bytes = PacketMaskSize(num_imp_packets);
+  const auto num_imp_mask_bytes =
+      static_cast<int32_t>(PacketMaskSize(num_imp_packets));
 
   // Get sub_mask1 from table
   std::span<const uint8_t> packet_mask_sub_1 =
@@ -298,7 +299,8 @@ int32_t SetProtectionAllocation(int32_t num_media_packets,
 
   // Use at most (alloc_par * num_fec_packets) for important packets.
   float alloc_par = 0.5;
-  int32_t max_num_fec_for_imp = alloc_par * num_fec_packets;
+  auto max_num_fec_for_imp =
+      static_cast<int32_t>(alloc_par * static_cast<float>(num_fec_packets));
 
   int32_t num_fec_for_imp_packets = (num_imp_packets < max_num_fec_for_imp)
                                         ? num_imp_packets
@@ -462,7 +464,8 @@ void GeneratePacketMasks(int32_t num_media_packets,
   AVE_DCHECK_LE(num_imp_packets, num_media_packets);
   AVE_DCHECK_GE(num_imp_packets, 0);
 
-  const int32_t num_mask_bytes = PacketMaskSize(num_media_packets);
+  const auto num_mask_bytes =
+      static_cast<int32_t>(PacketMaskSize(num_media_packets));
 
   // Equal-protection for these cases.
   if (!use_unequal_protection || num_imp_packets == 0) {
@@ -476,7 +479,7 @@ void GeneratePacketMasks(int32_t num_media_packets,
     UnequalProtectionMask(num_media_packets, num_fec_packets, num_imp_packets,
                           num_mask_bytes, packet_mask, mask_table);
   }  // End of UEP modification
-}    // End of GetPacketMasks
+}  // End of GetPacketMasks
 
 size_t PacketMaskSize(size_t num_sequence_numbers) {
   AVE_DCHECK_LE(num_sequence_numbers, 8 * kUlpfecPacketMaskSizeLBitSet);

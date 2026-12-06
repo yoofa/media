@@ -117,12 +117,14 @@ AndroidNativeWindowRender::~AndroidNativeWindowRender() {
 
 void AndroidNativeWindowRender::OnFrame(
     const std::shared_ptr<MediaFrame>& frame) {
-  if (!frame || !native_window_)
+  if (!frame || !native_window_) {
     return;
+  }
 
   auto* vinfo = frame->video_info();
-  if (!vinfo)
+  if (!vinfo) {
     return;
+  }
 
   // Surface mode: codec renders to the window directly; frame carries no pixel
   // data — nothing to do here.
@@ -132,8 +134,9 @@ void AndroidNativeWindowRender::OnFrame(
 
   int width = vinfo->width;
   int height = vinfo->height;
-  if (width <= 0 || height <= 0)
+  if (width <= 0 || height <= 0) {
     return;
+  }
 
   if (vinfo->pixel_format == PixelFormat::AVE_PIX_FMT_NV12) {
     RenderNv12ToWindow(native_window_, frame->data(), width, height,

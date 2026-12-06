@@ -168,8 +168,9 @@ bool UlpfecGenerator::ExcessOverheadBelowMax() const {
 
 bool UlpfecGenerator::MinimumMediaPacketsReached() const {
   float average_num_packets_per_frame =
-      static_cast<float>(media_packets_.size()) / num_protected_frames_;
-  int32_t num_media_packets = static_cast<int32_t>(media_packets_.size());
+      static_cast<float>(media_packets_.size()) /
+      static_cast<float>(num_protected_frames_);
+  auto num_media_packets = static_cast<int32_t>(media_packets_.size());
   if (average_num_packets_per_frame < kMinMediaPacketsAdaptationThreshold) {
     return num_media_packets >= min_num_media_packets_;
   }  // For larger rates (more packets/frame), increase the threshold.
@@ -224,7 +225,8 @@ std::vector<std::unique_ptr<RtpPacketToSend>> UlpfecGenerator::GetFecPackets() {
   ResetState();
 
   std::scoped_lock lock(mutex_);
-  fec_bitrate_.Update(total_fec_size_bytes, clock_->CurrentTime());
+  fec_bitrate_.Update(static_cast<int64_t>(total_fec_size_bytes),
+                      clock_->CurrentTime());
 
   return fec_packets;
 }
@@ -236,11 +238,11 @@ DataRate UlpfecGenerator::CurrentFecRate() const {
 
 int32_t UlpfecGenerator::Overhead() const {
   AVE_DCHECK(!media_packets_.empty());
-  int32_t num_fec_packets =
-      fec_->NumFecPackets(media_packets_.size(), CurrentParams().fec_rate);
+  int32_t num_fec_packets = fec_->NumFecPackets(
+      static_cast<int32_t>(media_packets_.size()), CurrentParams().fec_rate);
 
   // Return the overhead in Q8.
-  return (num_fec_packets << 8) / media_packets_.size();
+  return (num_fec_packets << 8) / static_cast<int32_t>(media_packets_.size());
 }
 
 void UlpfecGenerator::ResetState() {

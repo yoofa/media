@@ -120,25 +120,27 @@ int32_t RtpDependencyDescriptorWriter::StructureSizeBits() const {
   // template_id offset (6 bits) and number of decode targets (5 bits)
   int32_t bits = 11;
   // template layers.
-  bits += 2 * structure_.templates.size();
+  bits += static_cast<int32_t>(2 * structure_.templates.size());
   // dtis.
-  bits += 2 * structure_.templates.size() * structure_.num_decode_targets;
+  bits += static_cast<int32_t>(2 * structure_.templates.size()) *
+          structure_.num_decode_targets;
   // fdiffs. each templates uses 1 + 5 * sizeof(fdiff) bits.
-  bits += structure_.templates.size();
+  bits += static_cast<int32_t>(structure_.templates.size());
   for (const FrameDependencyTemplate& frame_template : structure_.templates) {
-    bits += 5 * frame_template.frame_diffs.size();
+    bits += static_cast<int32_t>(5 * frame_template.frame_diffs.size());
   }
-  bits += base::BitBufferWriter::SizeNonSymmetricBits(
-      structure_.num_chains, structure_.num_decode_targets + 1);
+  bits += static_cast<int32_t>(base::BitBufferWriter::SizeNonSymmetricBits(
+      structure_.num_chains, structure_.num_decode_targets + 1));
   if (structure_.num_chains > 0) {
     for (int32_t protected_by : structure_.decode_target_protected_by_chain) {
-      bits += base::BitBufferWriter::SizeNonSymmetricBits(
-          protected_by, structure_.num_chains);
+      bits += static_cast<int32_t>(base::BitBufferWriter::SizeNonSymmetricBits(
+          protected_by, structure_.num_chains));
     }
-    bits += 4 * structure_.templates.size() * structure_.num_chains;
+    bits += static_cast<int32_t>(4 * structure_.templates.size()) *
+            structure_.num_chains;
   }
   // Resolutions.
-  bits += 1 + 32 * structure_.resolutions.size();
+  bits += static_cast<int32_t>(1 + 32 * structure_.resolutions.size());
   return bits;
 }
 
@@ -163,8 +165,8 @@ RtpDependencyDescriptorWriter::CalculateMatch(
 
   result.extra_size_bits = 0;
   if (result.need_custom_fdiffs) {
-    result.extra_size_bits +=
-        2 * (1 + descriptor_.frame_dependencies.frame_diffs.size());
+    result.extra_size_bits += static_cast<int32_t>(
+        2 * (1 + descriptor_.frame_dependencies.frame_diffs.size()));
     for (int32_t fdiff : descriptor_.frame_dependencies.frame_diffs) {
       if (fdiff <= (1 << 4)) {
         result.extra_size_bits += 4;
@@ -176,8 +178,8 @@ RtpDependencyDescriptorWriter::CalculateMatch(
     }
   }
   if (result.need_custom_dtis) {
-    result.extra_size_bits +=
-        2 * descriptor_.frame_dependencies.decode_target_indications.size();
+    result.extra_size_bits += static_cast<int32_t>(
+        2 * descriptor_.frame_dependencies.decode_target_indications.size());
   }
   if (result.need_custom_chains) {
     result.extra_size_bits += 8 * structure_.num_chains;

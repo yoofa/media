@@ -6,6 +6,7 @@
 #include <media/NdkMediaCodecStore.h>
 #include <media/NdkMediaFormat.h>
 
+#include <array>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -116,13 +117,6 @@ FormatKeys GetFormatKeys(const CodecConfig& config, std::string_view mime) {
     add("bitrate", format.bitrate());
   }
   return keys;
-}
-
-bool IsNdkCodecStoreAvailable() {
-  if (__builtin_available(android 36, *)) {
-    return true;
-  }
-  return false;
 }
 
 class NdkCodecListProvider final : public MediaCodecListProvider {
@@ -278,7 +272,7 @@ int32_t AndroidDolbyVisionProfile(int32_t profile) {
 }
 
 int32_t AndroidDolbyVisionLevel(int32_t level) {
-  constexpr int32_t kLevels[] = {
+  constexpr std::array<int32_t, 13> kLevels = {
       0,
       android_codec::kDolbyVisionLevelHd24,
       android_codec::kDolbyVisionLevelHd30,
@@ -302,7 +296,7 @@ AndroidMediaCodecList& AndroidMediaCodecList::GetInstance() {
 }
 
 AndroidMediaCodecList::AndroidMediaCodecList() {
-  if (IsNdkCodecStoreAvailable()) {
+  if (__builtin_available(android 36, *)) {
     provider_ = std::make_unique<NdkCodecListProvider>();
     AVE_LOG(LS_INFO) << "AndroidMediaCodecList: using NDK codec store";
   } else if (ave::jni::GetJVM()) {

@@ -54,7 +54,7 @@ size_t RtpPacketizerH265::NumPackets() const {
 
 bool RtpPacketizerH265::GeneratePackets() {
   for (size_t i = 0; i < input_fragments_.size();) {
-    int32_t fragment_len = input_fragments_[i].size();
+    auto fragment_len = static_cast<int32_t>(input_fragments_[i].size());
     int32_t single_packet_capacity = limits_.max_payload_len;
     if (input_fragments_.size() == 1) {
       single_packet_capacity -= limits_.single_packet_reduction_len;
@@ -112,7 +112,8 @@ bool RtpPacketizerH265::PacketizeFu(size_t fragment_index) {
   size_t payload_left = fragment.size() - kH265NalHeaderSizeBytes;
   int32_t offset = kH265NalHeaderSizeBytes;
 
-  std::vector<int32_t> payload_sizes = SplitAboutEqually(payload_left, limits);
+  std::vector<int32_t> payload_sizes =
+      SplitAboutEqually(static_cast<int32_t>(payload_left), limits);
   if (payload_sizes.empty()) {
     return false;
   }
@@ -192,7 +193,7 @@ int32_t RtpPacketizerH265::PacketizeAp(size_t fragment_index) {
   }
   AVE_CHECK_GT(aggregated_fragments, 0);
   packets_.back().last_fragment = true;
-  return fragment_index;
+  return static_cast<int32_t>(fragment_index);
 }
 
 bool RtpPacketizerH265::NextPacket(RtpPacketToSend* rtp_packet) {
@@ -260,7 +261,7 @@ void RtpPacketizerH265::NextAggregatePacket(RtpPacketToSend* rtp_packet) {
     index += kH265LengthFieldSizeBytes;
     // Add NAL unit.
     memcpy(&buffer[index], fragment.data(), fragment.size());
-    index += fragment.size();
+    index += static_cast<int32_t>(fragment.size());
     packets_.pop();
     input_fragments_.pop_front();
     if (is_last_fragment) {

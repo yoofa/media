@@ -64,8 +64,8 @@ class ForwardErrorCorrection {
       bool operator()(const S& first, const T& second);
     };
 
-    uint32_t ssrc;
-    uint16_t seq_num;
+    uint32_t ssrc = 0;
+    uint16_t seq_num = 0;
   };
 
   // Used for the input to DecodeFec().

@@ -15,6 +15,8 @@
 #include "media/modules/rtp_rtcp/src/rtp/rtp_sender.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -58,11 +60,6 @@ constexpr int32_t kMinPayloadPaddingBytes = 50;
 // requested padding size.
 constexpr double kMaxPaddingSizeFactor = 3.0;
 
-template <typename T>
-constexpr size_t arraysize(const T& arr) {
-  return sizeof(arr) / sizeof(arr[0]);
-}
-
 template <typename Extension>
 constexpr RtpExtensionSize CreateExtensionSize() {
   return {Extension::kId, Extension::kValueSizeBytes};
@@ -74,17 +71,17 @@ constexpr RtpExtensionSize CreateMaxExtensionSize() {
 }
 
 // Size info for header extensions that might be used in padding or FEC packets.
-constexpr RtpExtensionSize kFecOrPaddingExtensionSizes[] = {
+constexpr auto kFecOrPaddingExtensionSizes = std::to_array<RtpExtensionSize>({
     CreateExtensionSize<AbsoluteSendTime>(),
     CreateExtensionSize<TransmissionOffset>(),
     CreateExtensionSize<TransportSequenceNumber>(),
     CreateExtensionSize<PlayoutDelayLimits>(),
     CreateMaxExtensionSize<RtpMid>(),
     CreateExtensionSize<VideoTimingExtension>(),
-};
+});
 
 // Size info for header extensions that might be used in video packets.
-constexpr RtpExtensionSize kVideoExtensionSizes[] = {
+constexpr auto kVideoExtensionSizes = std::to_array<RtpExtensionSize>({
     CreateExtensionSize<AbsoluteSendTime>(),
     CreateExtensionSize<AbsoluteCaptureTimeExtension>(),
     CreateExtensionSize<TransmissionOffset>(),
@@ -98,10 +95,10 @@ constexpr RtpExtensionSize kVideoExtensionSizes[] = {
     CreateMaxExtensionSize<RtpMid>(),
     {.type = RtpGenericFrameDescriptorExtension00::kId,
      .value_size = RtpGenericFrameDescriptorExtension00::kMaxSizeBytes},
-};
+});
 
 // Size info for header extensions that might be used in audio packets.
-constexpr RtpExtensionSize kAudioExtensionSizes[] = {
+constexpr auto kAudioExtensionSizes = std::to_array<RtpExtensionSize>({
     CreateExtensionSize<AbsoluteSendTime>(),
     CreateExtensionSize<AbsoluteCaptureTimeExtension>(),
     CreateExtensionSize<AudioLevelExtension>(),
@@ -109,7 +106,7 @@ constexpr RtpExtensionSize kAudioExtensionSizes[] = {
     CreateExtensionSize<TransmissionOffset>(),
     CreateExtensionSize<TransportSequenceNumber>(),
     CreateMaxExtensionSize<RtpMid>(),
-};
+});
 
 // Non-volatile extensions can be expected on all packets, if registered.
 bool IsNonVolatile(RTPExtensionType type) {
@@ -190,15 +187,15 @@ RTPSender::RTPSender(base::Clock* clock,
 RTPSender::~RTPSender() = default;
 
 std::span<const RtpExtensionSize> RTPSender::FecExtensionSizes() {
-  return {kFecOrPaddingExtensionSizes, arraysize(kFecOrPaddingExtensionSizes)};
+  return kFecOrPaddingExtensionSizes;
 }
 
 std::span<const RtpExtensionSize> RTPSender::VideoExtensionSizes() {
-  return {kVideoExtensionSizes, arraysize(kVideoExtensionSizes)};
+  return kVideoExtensionSizes;
 }
 
 std::span<const RtpExtensionSize> RTPSender::AudioExtensionSizes() {
-  return {kAudioExtensionSizes, arraysize(kAudioExtensionSizes)};
+  return kAudioExtensionSizes;
 }
 
 void RTPSender::SetExtmapAllowMixed(bool extmap_allow_mixed) {
@@ -262,7 +259,8 @@ void RTPSender::SetRtxPayloadType(int32_t payload_type,
     AVE_LOG(LS_ERROR) << "Invalid RTX payload type: " << payload_type << ".";
     return;
   }
-  rtx_payload_type_map_[associated_payload_type] = payload_type;
+  rtx_payload_type_map_[static_cast<int8_t>(associated_payload_type)] =
+      static_cast<int8_t>(payload_type);
 }
 
 int32_t RTPSender::ReSendPacket(uint16_t packet_id) {
@@ -272,7 +270,7 @@ int32_t RTPSender::ReSendPacket(uint16_t packet_id) {
   std::unique_ptr<RtpPacketToSend> packet =
       packet_history_->GetPacketAndMarkAsPending(
           packet_id, [&](const RtpPacketToSend& stored_packet) {
-            packet_size = stored_packet.size();
+            packet_size = static_cast<int32_t>(stored_packet.size());
             std::unique_ptr<RtpPacketToSend> retransmit_packet;
             // TODO(user): Implement RateLimiter in media namespace
             // if (retransmission_rate_limiter_ &&
@@ -364,7 +362,8 @@ std::vector<std::unique_ptr<RtpPacketToSend>> RTPSender::GeneratePadding(
               [&](const RtpPacketToSend& packet)
                   -> std::unique_ptr<RtpPacketToSend> {
                 const auto max_overshoot_bytes = static_cast<size_t>(
-                    ((kMaxPaddingSizeFactor - 1.0) * target_size_bytes) + 0.5);
+                    std::lround((kMaxPaddingSizeFactor - 1.0) *
+                                static_cast<double>(target_size_bytes)));
                 if (packet.payload_size() + kRtxHeaderSize >
                     max_overshoot_bytes + bytes_left) {
                   return nullptr;
@@ -583,7 +582,8 @@ std::unique_ptr<RtpPacketToSend> RTPSender::BuildRtxPacket(
     }
 
     AVE_DCHECK(rtx_ssrc_);
-    auto kv = rtx_payload_type_map_.find(packet.PayloadType());
+    auto kv =
+        rtx_payload_type_map_.find(static_cast<int8_t>(packet.PayloadType()));
     if (kv == rtx_payload_type_map_.end()) {
       return nullptr;
     }

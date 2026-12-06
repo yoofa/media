@@ -10,6 +10,7 @@
 
 #include "media/modules/rtp_rtcp/src/rtcp/rtcp_packet/sdes.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include <utility>
@@ -182,7 +183,7 @@ bool Sdes::Create(uint8_t* packet,
     ByteWriter<uint8_t>::WriteBigEndian(&packet[*index + 4], kCnameTag);
     ByteWriter<uint8_t>::WriteBigEndian(
         &packet[*index + 5], static_cast<uint8_t>(chunk.cname.size()));
-    memcpy(&packet[*index + 6], chunk.cname.data(), chunk.cname.size());
+    std::ranges::copy(chunk.cname, &packet[*index + 6]);
     *index += (6 + chunk.cname.size());
 
     // In each chunk, the list of items must be terminated by one or more null

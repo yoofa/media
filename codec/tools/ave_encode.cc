@@ -23,8 +23,22 @@
 #include "media/codec/simple_passthrough_codec.h"
 #include "media/foundation/media_meta.h"
 
-using namespace ave;
-using namespace ave::media;
+using ave::OK;
+using ave::status_t;
+using ave::media::CHANNEL_LAYOUT_MONO;
+using ave::media::CHANNEL_LAYOUT_STEREO;
+using ave::media::Codec;
+using ave::media::CodecBuffer;
+using ave::media::CodecCallback;
+using ave::media::CodecConfig;
+using ave::media::CodecId;
+using ave::media::CreateCodec;
+using ave::media::DefaultCodecFactory;
+using ave::media::MediaMeta;
+using ave::media::MediaType;
+using ave::media::Message;
+using ave::media::RegisterCodecFactory;
+using ave::media::SimplePassthroughCodec;
 
 class EncoderCallback : public CodecCallback {
  public:
@@ -41,7 +55,7 @@ class EncoderCallback : public CodecCallback {
   }
 
   void OnOutputFormatChanged(
-      const std::shared_ptr<MediaMeta>& format) override {
+      const std::shared_ptr<MediaMeta>& /*format*/) override {
     AVE_LOG(LS_INFO) << "Output format changed";
   }
 
@@ -50,7 +64,7 @@ class EncoderCallback : public CodecCallback {
     has_error_ = true;
   }
 
-  void OnFrameRendered(std::shared_ptr<Message> notify) override {
+  void OnFrameRendered(std::shared_ptr<Message> /*notify*/) override {
     AVE_LOG(LS_VERBOSE) << "Frame rendered";
   }
 
@@ -95,17 +109,23 @@ void PrintUsage(const char* program_name) {
 CodecId GetCodecIdFromType(const std::string& type) {
   if (type == "aac") {
     return CodecId::AVE_CODEC_ID_AAC;
-  } else if (type == "opus") {
+  }
+  if (type == "opus") {
     return CodecId::AVE_CODEC_ID_OPUS;
-  } else if (type == "mp3") {
+  }
+  if (type == "mp3") {
     return CodecId::AVE_CODEC_ID_MP3;
-  } else if (type == "h264" || type == "avc") {
+  }
+  if (type == "h264" || type == "avc") {
     return CodecId::AVE_CODEC_ID_H264;
-  } else if (type == "h265" || type == "hevc") {
+  }
+  if (type == "h265" || type == "hevc") {
     return CodecId::AVE_CODEC_ID_HEVC;
-  } else if (type == "vp8") {
+  }
+  if (type == "vp8") {
     return CodecId::AVE_CODEC_ID_VP8;
-  } else if (type == "vp9") {
+  }
+  if (type == "vp9") {
     return CodecId::AVE_CODEC_ID_VP9;
   }
   return CodecId::AVE_CODEC_ID_NONE;
@@ -276,7 +296,8 @@ int main(int argc, char** argv) {
         std::shared_ptr<CodecBuffer> input_buffer;
         result = codec->GetInputBuffer(input_index, input_buffer);
         if (result == OK && input_buffer) {
-          input.read(reinterpret_cast<char*>(read_buffer.data()), buffer_size);
+          input.read(reinterpret_cast<char*>(read_buffer.data()),
+                     static_cast<std::streamsize>(buffer_size));
           size_t bytes_read = input.gcount();
 
           if (bytes_read > 0) {
@@ -286,7 +307,7 @@ int main(int argc, char** argv) {
 
             auto meta = std::make_shared<MediaMeta>();
             meta->SetDuration(
-                base::TimeDelta::Micros(frame_count * 1000000 / 30));
+                ave::base::TimeDelta::Micros(frame_count * 1000000 / 30));
             input_buffer->format() = meta;
 
             if (input.eof()) {
@@ -332,12 +353,12 @@ int main(int argc, char** argv) {
           // Write to file
           if (codec_id == CodecId::AVE_CODEC_ID_OPUS) {
             // Write 4-byte size header for Opus
-            uint32_t opus_packet_size = static_cast<uint32_t>(size);
+            auto opus_packet_size = static_cast<uint32_t>(size);
             output.write(reinterpret_cast<const char*>(&opus_packet_size),
                          sizeof(opus_packet_size));
           }
           output.write(reinterpret_cast<const char*>(output_buffer->data()),
-                       size);
+                       static_cast<std::streamsize>(size));
           AVE_LOG(LS_VERBOSE) << "Wrote " << size << " bytes to output";
         }
 

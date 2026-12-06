@@ -58,7 +58,7 @@ class Mp4Demuxer : public Demuxer {
     size_t current_sample = 0;
   };
 
-  status_t ParseBoxes(off64_t file_size);
+  status_t ParseBoxes(off64_t end_offset);
 
   // Read a sample for a track
   status_t ReadSample(size_t track_index,

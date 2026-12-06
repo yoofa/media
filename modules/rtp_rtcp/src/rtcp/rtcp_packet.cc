@@ -9,6 +9,8 @@
  */
 
 #include "media/modules/rtp_rtcp/src/rtcp/rtcp_packet.h"
+
+#include <array>
 #include <span>
 
 #include "base/checks.h"
@@ -33,12 +35,12 @@ base::Buffer RtcpPacket::Build() const {
 
 bool RtcpPacket::Build(size_t max_length, PacketReadyCallback callback) const {
   AVE_CHECK_LE(max_length, kIpPacketSize);
-  uint8_t buffer[kIpPacketSize];
+  std::array<uint8_t, kIpPacketSize> buffer{};
   size_t index = 0;
-  if (!Create(buffer, &index, max_length, callback)) {
+  if (!Create(buffer.data(), &index, max_length, callback)) {
     return false;
   }
-  return OnBufferFull(buffer, &index, callback);
+  return OnBufferFull(buffer.data(), &index, callback);
 }
 
 bool RtcpPacket::OnBufferFull(uint8_t* packet,

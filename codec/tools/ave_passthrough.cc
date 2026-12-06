@@ -17,8 +17,15 @@
 #include "media/codec/simple_passthrough_codec.h"
 #include "media/foundation/media_meta.h"
 
-using namespace ave;
-using namespace ave::media;
+using ave::OK;
+using ave::status_t;
+using ave::media::CodecBuffer;
+using ave::media::CodecCallback;
+using ave::media::CodecConfig;
+using ave::media::MediaMeta;
+using ave::media::MediaType;
+using ave::media::Message;
+using ave::media::SimplePassthroughCodec;
 
 class PassthroughCallback : public CodecCallback {
  public:
@@ -31,7 +38,7 @@ class PassthroughCallback : public CodecCallback {
   }
 
   void OnOutputFormatChanged(
-      const std::shared_ptr<MediaMeta>& format) override {
+      const std::shared_ptr<MediaMeta>& /*format*/) override {
     AVE_LOG(LS_INFO) << "Output format changed";
   }
 
@@ -155,7 +162,7 @@ int main(int argc, char** argv) {
         }
 
         frames_processed++;
-        total_bytes_input += bytes_read;
+        total_bytes_input += static_cast<int64_t>(bytes_read);
         AVE_LOG(LS_VERBOSE) << "Queued frame " << frames_processed << " ("
                             << bytes_read << " bytes)";
       }
@@ -192,9 +199,9 @@ int main(int argc, char** argv) {
 
         if (size > 0) {
           output.write(reinterpret_cast<const char*>(output_buffer->data()),
-                       size);
+                       static_cast<std::streamsize>(size));
           frames_output++;
-          total_bytes_output += size;
+          total_bytes_output += static_cast<int64_t>(size);
           AVE_LOG(LS_VERBOSE)
               << "Output frame " << frames_output << " (" << size << " bytes)";
         } else if (input_eos) {

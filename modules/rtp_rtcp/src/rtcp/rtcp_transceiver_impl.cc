@@ -9,11 +9,12 @@
  */
 
 #include "media/modules/rtp_rtcp/src/rtcp/rtcp_transceiver_impl.h"
-#include <algorithm>
-#include <span>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "base/checks.h"
@@ -106,13 +107,13 @@ class RtcpTransceiverImpl::PacketSender {
   // Appends a packet to pending compound packet.
   // Sends rtcp compound packet if buffer was already full and resets buffer.
   void AppendPacket(const rtcp::RtcpPacket& packet) {
-    packet.Create(buffer_, &index_, max_packet_size_, callback_);
+    packet.Create(buffer_.data(), &index_, max_packet_size_, callback_);
   }
 
   // Sends pending rtcp compound packet.
   void Send() {
     if (index_ > 0) {
-      callback_(std::span<const uint8_t>(buffer_, index_));
+      callback_(std::span<const uint8_t>(buffer_.data(), index_));
       index_ = 0;
     }
   }
@@ -123,7 +124,7 @@ class RtcpTransceiverImpl::PacketSender {
   const rtcp::RtcpPacket::PacketReadyCallback callback_;
   const size_t max_packet_size_;
   size_t index_ = 0;
-  uint8_t buffer_[IP_PACKET_SIZE]{};
+  std::array<uint8_t, IP_PACKET_SIZE> buffer_{};
 };
 
 RtcpTransceiverImpl::RtcpTransceiverImpl(const RtcpTransceiverConfig& config)
@@ -737,9 +738,9 @@ std::vector<uint32_t> RtcpTransceiverImpl::FillReports(
         ((now - stats.last_capture_time()) * stats.last_clock_rate())
             .seconds());
     if (report_block_it != report_blocks.end()) {
-      size_t num_blocks =
-          std::min<size_t>(rtcp::SenderReport::kMaxNumberOfReportBlocks,
-                           report_blocks.end() - report_block_it);
+      const auto num_blocks =
+          std::min<std::ptrdiff_t>(rtcp::SenderReport::kMaxNumberOfReportBlocks,
+                                   report_blocks.end() - report_block_it);
       std::vector<rtcp::ReportBlock> sub_blocks(report_block_it,
                                                 report_block_it + num_blocks);
       sender_report.SetReportBlocks(std::move(sub_blocks));
@@ -774,9 +775,9 @@ std::vector<uint32_t> RtcpTransceiverImpl::FillReports(
   for (size_t i = 0; i < num_receiver_reports; ++i) {
     rtcp::ReceiverReport receiver_report;
     receiver_report.SetSenderSsrc(sender_ssrc);
-    size_t num_blocks =
-        std::min<size_t>(rtcp::ReceiverReport::kMaxNumberOfReportBlocks,
-                         report_blocks.end() - report_block_it);
+    const auto num_blocks =
+        std::min<std::ptrdiff_t>(rtcp::ReceiverReport::kMaxNumberOfReportBlocks,
+                                 report_blocks.end() - report_block_it);
     std::vector<rtcp::ReportBlock> sub_blocks(report_block_it,
                                               report_block_it + num_blocks);
     receiver_report.SetReportBlocks(std::move(sub_blocks));

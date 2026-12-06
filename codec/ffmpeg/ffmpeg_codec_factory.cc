@@ -18,8 +18,8 @@ extern "C" {
 namespace ave {
 namespace media {
 
-FFmpegCodecFactory::FFmpegCodecFactory() {}
-FFmpegCodecFactory::FFmpegCodecFactory(bool use_simple_codec) {
+FFmpegCodecFactory::FFmpegCodecFactory() = default;
+FFmpegCodecFactory::FFmpegCodecFactory(bool /*use_simple_codec*/) {
   // Note: use_simple_codec parameter is now ignored since we only have one
   // implementation
 }

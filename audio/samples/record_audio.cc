@@ -10,7 +10,9 @@
 #include <atomic>
 #include <csignal>
 #include <cstdio>
+#include <iostream>
 #include <memory>
+#include <vector>
 
 #include "base/task_util/repeating_task.h"
 #include "base/task_util/task_runner.h"
@@ -50,14 +52,13 @@ AudioDevice::PlatformType DetectPlatform() {
 }
 
 void PrintUsage(const char* program) {
-  fprintf(stderr,
-          "Usage: %s [options] <output_file>\n"
-          "Options:\n"
-          "  -f <format>      Audio format in hex (e.g. 0x1 for PCM16bit)\n"
-          "  -s <sample_rate> Sample rate in Hz\n"
-          "  -c <channels>    Number of channels\n"
-          "  -p <platform>    Platform type (default: auto detect)\n",
-          program);
+  std::cerr
+      << "Usage: " << program << " [options] <output_file>\n"
+      << "Options:\n"
+      << "  -f <format>      Audio format in hex (e.g. 0x1 for PCM16bit)\n"
+      << "  -s <sample_rate> Sample rate in Hz\n"
+      << "  -c <channels>    Number of channels\n"
+      << "  -p <platform>    Platform type (default: auto detect)\n";
 }
 }  // namespace
 
@@ -71,7 +72,7 @@ class SourceRecorder {
         file_(file),
         config_(config),
         io_buffer_size_(io_buffer_size),
-        buffer_(new uint8_t[io_buffer_size]),
+        buffer_(io_buffer_size),
         task_runner_(std::make_unique<TaskRunner>(
             ave::base::CreateTaskRunnerStdlibFactory()->CreateTaskRunner(
                 "source_recorder",
@@ -97,12 +98,12 @@ class SourceRecorder {
         return uint64_t{0};
       }
 
-      ssize_t read = record_->Read(buffer_.get(), io_buffer_size_, true);
+      ssize_t read = record_->Read(buffer_.data(), io_buffer_size_, true);
       if (read <= 0) {
         return uint64_t{1000};
       }
       size_t written =
-          fwrite(buffer_.get(), 1, static_cast<size_t>(read), file_);
+          fwrite(buffer_.data(), 1, static_cast<size_t>(read), file_);
       (void)written;
 
       return uint64_t{0};
@@ -140,10 +141,10 @@ class SourceRecorder {
   FILE* file_;
   AudioConfig config_{};
   size_t io_buffer_size_{};
-  std::unique_ptr<uint8_t[]> buffer_;
+  std::vector<uint8_t> buffer_;
 
   std::unique_ptr<TaskRunner> task_runner_;
-  RepeatingTaskHandle repeating_{};
+  RepeatingTaskHandle repeating_;
   std::atomic<bool> running_{false};
   std::atomic<bool> started_{false};
 };
@@ -176,7 +177,7 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(optarg, "opensles") == 0) {
           platform = AudioDevice::PlatformType::kAndroidOpenSLES;
         } else {
-          fprintf(stderr, "Unknown platform: %s\n", optarg);
+          std::cerr << "Unknown platform: " << optarg << '\n';
           PrintUsage(argv[0]);
           return 1;
         }
@@ -190,13 +191,13 @@ int main(int argc, char* argv[]) {
   }
 
   if (optind >= argc) {
-    fprintf(stderr, "Error: Output file is required\n");
+    std::cerr << "Error: Output file is required\n";
     PrintUsage(argv[0]);
     return 1;
   }
 
   if (format == 0 || sample_rate == 0 || channels == 0) {
-    fprintf(stderr, "Error: Format, sample rate and channels are required\n");
+    std::cerr << "Error: Format, sample rate and channels are required\n";
     PrintUsage(argv[0]);
     return 1;
   }
@@ -204,7 +205,7 @@ int main(int argc, char* argv[]) {
   const char* output_file = argv[optind];
   FILE* fp = fopen(output_file, "wb");
   if (!fp) {
-    fprintf(stderr, "Error: Cannot open output file: %s\n", output_file);
+    std::cerr << "Error: Cannot open output file: " << output_file << '\n';
     return 1;
   }
 
@@ -218,7 +219,7 @@ int main(int argc, char* argv[]) {
 
   auto audio_device = AudioDevice::CreateAudioDevice(platform);
   if (!audio_device) {
-    fprintf(stderr, "Error: Failed to create audio device\n");
+    std::cerr << "Error: Failed to create audio device\n";
     fclose(fp);
     return 1;
   }
@@ -235,7 +236,7 @@ int main(int argc, char* argv[]) {
 
   auto audio_record = audio_device->CreateAudioRecord();
   if (!audio_record) {
-    fprintf(stderr, "Error: Failed to create audio record\n");
+    std::cerr << "Error: Failed to create audio record\n";
     fclose(fp);
     return 1;
   }
@@ -243,7 +244,7 @@ int main(int argc, char* argv[]) {
   const size_t buffer_size = 4096;
   SourceRecorder recorder(audio_record, fp, config, buffer_size);
   if (recorder.Start() != ave::OK) {
-    fprintf(stderr, "Error: Failed to start recorder\n");
+    std::cerr << "Error: Failed to start recorder\n";
     fclose(fp);
     return 1;
   }

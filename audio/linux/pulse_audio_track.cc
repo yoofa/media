@@ -36,9 +36,7 @@ PulseAudioTrack::PulseAudioTrack()
       cookie_(nullptr),
       ready_(false),
       playing_(false),
-      buffer_size_(0),
-      temp_buffer_(nullptr),
-      temp_buffer_size_(0) {}
+      buffer_size_(0) {}
 
 PulseAudioTrack::~PulseAudioTrack() {
   Close();
@@ -87,18 +85,17 @@ void PulseAudioTrack::StreamWriteCallback(pa_stream* s,
     return;
   }
 
-  if (track->temp_buffer_size_ < length) {
-    track->temp_buffer_.reset(new uint8_t[length]);
-    track->temp_buffer_size_ = length;
+  if (track->temp_buffer_.size() < length) {
+    track->temp_buffer_.resize(length);
   }
 
   // Ask upper layer to fill buffer
-  track->callback_(track, track->temp_buffer_.get(), length, track->cookie_,
+  track->callback_(track, track->temp_buffer_.data(), length, track->cookie_,
                    CB_EVENT_FILL_BUFFER);
 
   // Write to PulseAudio stream
-  int err = LATE(pa_stream_write)(s, track->temp_buffer_.get(), length, nullptr,
-                                  0, PA_SEEK_RELATIVE);
+  int err = LATE(pa_stream_write)(s, track->temp_buffer_.data(), length,
+                                  nullptr, 0, PA_SEEK_RELATIVE);
   if (err >= 0) {
     track->bytes_written_ += static_cast<int64_t>(length);
   }
@@ -209,8 +206,8 @@ status_t PulseAudioTrack::Open(audio_config_t config,
   // set callbacks
   LATE(pa_stream_set_state_callback)(stream_, StreamStateCallback, this);
   LATE(pa_stream_set_write_callback)(stream_, StreamWriteCallback, this);
-  LATE(pa_stream_set_underflow_callback)
-  (stream_, StreamUnderflowCallback, this);
+  LATE(pa_stream_set_underflow_callback)(stream_, StreamUnderflowCallback,
+                                         this);
 
   // set buffer attributes
   pa_buffer_attr attr = {
@@ -249,7 +246,7 @@ status_t PulseAudioTrack::Open(audio_config_t config,
       static_cast<size_t>(config_.sample_rate) *
       static_cast<size_t>(ChannelLayoutToChannelCount(config_.channel_layout)) *
       2 * kDefaultLatencyMs / 1000;
-  temp_buffer_ = std::make_unique<uint8_t[]>(buffer_size_);
+  temp_buffer_.resize(buffer_size_);
 
   ready_ = true;
   return 0;
@@ -386,7 +383,7 @@ void PulseAudioTrack::Close() {
 
   ready_ = false;
   playing_ = false;
-  temp_buffer_.reset();
+  temp_buffer_.clear();
 }
 
 bool PulseAudioTrack::ready() const {

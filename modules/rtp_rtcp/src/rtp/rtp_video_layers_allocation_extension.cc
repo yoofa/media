@@ -13,13 +13,12 @@
  */
 
 #include "media/modules/rtp_rtcp/src/rtp/rtp_video_layers_allocation_extension.h"
-#include <algorithm>
-#include <span>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-
-#include <algorithm>
+#include <span>
 
 #include "base/checks.h"
 #include "media/foundation/video_layers_allocation.h"
@@ -83,7 +82,7 @@ bool AllocationIsValid(const VideoLayersAllocation& allocation) {
 
 struct SpatialLayersBitmasks {
   int32_t max_rtp_stream_id = 0;
-  uint8_t spatial_layer_bitmask[kMaxNumRtpStreams] = {};
+  std::array<uint8_t, kMaxNumRtpStreams> spatial_layer_bitmask{};
   bool bitmasks_are_the_same = true;
 };
 
@@ -203,7 +202,7 @@ bool RtpVideoLayersAllocationExtension::Parse(
   // Header byte.
   allocation->rtp_stream_index = *read_at >> 6;
   int32_t num_rtp_streams = 1 + ((*read_at >> 4) & 0b11);
-  uint8_t spatial_layers_bitmasks[kMaxNumRtpStreams];
+  std::array<uint8_t, kMaxNumRtpStreams> spatial_layers_bitmasks{};
   spatial_layers_bitmasks[0] = *read_at & 0b1111;
 
   if (spatial_layers_bitmasks[0] != 0) {

@@ -198,11 +198,13 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
       return err;
     }
 
-    if (header.size > end_offset - offset)
+    if (header.size > end_offset - offset) {
       return ERROR_MALFORMED;
+    }
     if (header.size > kMaxBoxSize && header.type != FOURCC_mdat) {
-      if (header.type == FOURCC_moof)
+      if (header.type == FOURCC_moof) {
         return ERROR_MALFORMED;
+      }
       AVE_LOG(LS_WARNING) << "Skipping oversized box, size=" << header.size;
       offset += header.size;
       continue;
@@ -223,12 +225,14 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
         break;
 
       case FOURCC_moof:
-        if (movie.tracks.empty())
+        if (movie.tracks.empty()) {
           return ERROR_MALFORMED;
+        }
         err = isobmff::IndexMovieFragment(data_source_.get(), header,
                                           end_offset, movie.fragment_defaults);
-        if (err != OK)
+        if (err != OK) {
           return err;
+        }
         break;
 
       case FOURCC_mdat:
@@ -252,8 +256,9 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
 
   const status_t err =
       isobmff::ValidateFragmentSamples(movie.fragment_defaults, media_data);
-  if (err != OK)
+  if (err != OK) {
     return err;
+  }
   for (auto& description : movie.tracks) {
     Track track{.movie = std::move(description)};
     auto fragment = movie.fragment_defaults.find(track.movie.id);
@@ -310,17 +315,20 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
       if (track.fragment_samples.empty()) {
         const status_t err = track.movie.sample_table->FindSyncSampleNear(
             seek_time_us, &classic_index, flags);
-        if (err != OK)
+        if (err != OK) {
           return err;
+        }
         track.current_sample = classic_index;
       } else {
         const size_t classic_count = track.movie.sample_table->CountSamples();
         std::optional<std::pair<int64_t, size_t>> before, after;
         const auto consider = [&](int64_t pts, size_t index) {
-          if (pts <= seek_time_us && (!before || pts > before->first))
+          if (pts <= seek_time_us && (!before || pts > before->first)) {
             before = {pts, index};
-          if (pts >= seek_time_us && (!after || pts < after->first))
+          }
+          if (pts >= seek_time_us && (!after || pts < after->first)) {
             after = {pts, index};
+          }
         };
         SampleInfo classic{};
         if (classic_count != 0 &&
@@ -332,11 +340,13 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
         }
         for (size_t i = 0; i < track.fragment_samples.size(); ++i) {
           const auto& sample = track.fragment_samples[i];
-          if (sample.is_sync)
+          if (sample.is_sync) {
             consider(sample.pts_us, classic_count + i);
+          }
         }
-        if (!before && !after)
+        if (!before && !after) {
           return ERROR_END_OF_STREAM;
+        }
         const bool use_after =
             !before ||
             (after && (flags == SampleTable::kFlagAfter ||
@@ -355,19 +365,22 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
   if (track.current_sample < classic_count) {
     const status_t err =
         track.movie.sample_table->GetSampleInfo(track.current_sample, &info);
-    if (err != OK)
+    if (err != OK) {
       return err;
+    }
   } else {
     const size_t fragment_sample = track.current_sample - classic_count;
-    if (fragment_sample >= track.fragment_samples.size())
+    if (fragment_sample >= track.fragment_samples.size()) {
       return ERROR_END_OF_STREAM;
+    }
     info = track.fragment_samples[fragment_sample];
   }
 
   const status_t err = isobmff::ReadIndexedSample(data_source_.get(), info,
                                                   *track.movie.meta, frame);
-  if (err != OK)
+  if (err != OK) {
     return err;
+  }
 
   AVE_LOG_IF(LS_VERBOSE, en_debug_log_)
       << "Mp4Demuxer frame: track=" << track_index

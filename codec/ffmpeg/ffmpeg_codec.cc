@@ -7,6 +7,7 @@
 
 #include "ffmpeg_codec.h"
 
+#include <array>
 #include <queue>
 
 #include "base/attributes.h"
@@ -68,10 +69,10 @@ status_t FFmpegCodec::OnConfigure(const std::shared_ptr<CodecConfig>& config) {
   AVE_LOG(LS_INFO) << "FFmpegCodec::OnConfigure: avcodec_open2 returned "
                    << open_ret;
   if (open_ret < 0) {
-    char errbuf[AV_ERROR_MAX_STRING_SIZE];
-    av_strerror(open_ret, errbuf, sizeof(errbuf));
+    std::array<char, AV_ERROR_MAX_STRING_SIZE> errbuf{};
+    av_strerror(open_ret, errbuf.data(), errbuf.size());
     AVE_LOG(LS_ERROR) << "FFmpegCodec::OnConfigure: avcodec_open2 failed: "
-                      << errbuf;
+                      << errbuf.data();
     avcodec_free_context(&codec_ctx_);
     return UNKNOWN_ERROR;
   }
@@ -225,9 +226,9 @@ void FFmpegCodec::ProcessInput(size_t index) {
       }
 
       if (ret < 0) {
-        char errbuf[AV_ERROR_MAX_STRING_SIZE];
-        av_strerror(ret, errbuf, sizeof(errbuf));
-        AVE_LOG(LS_ERROR) << "avcodec_send_packet failed: " << errbuf;
+        std::array<char, AV_ERROR_MAX_STRING_SIZE> errbuf{};
+        av_strerror(ret, errbuf.data(), errbuf.size());
+        AVE_LOG(LS_ERROR) << "avcodec_send_packet failed: " << errbuf.data();
         NotifyError(UNKNOWN_ERROR);
         return;
       }
@@ -249,7 +250,7 @@ void FFmpegCodec::ProcessOutput() {
     std::scoped_lock lock(lock_);
 
     size_t index = GetAvailableOutputBufferIndex();
-    if (index == static_cast<size_t>(-1)) {
+    if (index == kInvalidIndex) {
       AVE_LOG(LS_VERBOSE) << "No available output buffer";
       return;
     }
@@ -394,7 +395,7 @@ void FFmpegCodec::ProcessOutput() {
             }
           }
         } else if (codec_ctx_->codec_type == AVMEDIA_TYPE_VIDEO) {
-          AVPixelFormat src_fmt = static_cast<AVPixelFormat>(frame->format);
+          auto src_fmt = static_cast<AVPixelFormat>(frame->format);
 
           // Check if source needs conversion to yuv420p (e.g. 10/12-bit HEVC
           // HDR)
@@ -425,7 +426,7 @@ void FFmpegCodec::ProcessOutput() {
                 int plane_w = (p == 0) ? frame->width : (frame->width + 1) / 2;
                 int plane_h =
                     (p == 0) ? frame->height : (frame->height + 1) / 2;
-                const uint16_t* src16 =
+                const auto* src16 =
                     reinterpret_cast<const uint16_t*>(frame->data[p]);
                 int src_stride16 = frame->linesize[p] / 2;
                 for (int y = 0; y < plane_h; ++y) {

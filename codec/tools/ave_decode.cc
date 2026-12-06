@@ -25,8 +25,29 @@
 #include "media/foundation/framing_queue.h"
 #include "media/foundation/media_meta.h"
 
-using namespace ave;
-using namespace ave::media;
+using ave::OK;
+using ave::status_t;
+using ave::media::ADTSHeader;
+using ave::media::CHANNEL_LAYOUT_MONO;
+using ave::media::CHANNEL_LAYOUT_STEREO;
+using ave::media::Codec;
+using ave::media::CodecBuffer;
+using ave::media::CodecCallback;
+using ave::media::CodecConfig;
+using ave::media::CodecId;
+using ave::media::CreateCodec;
+using ave::media::DefaultCodecFactory;
+using ave::media::FramingQueue;
+using ave::media::GetChannelCount;
+using ave::media::GetNextAACFrame;
+using ave::media::GetSamplingRate;
+using ave::media::MediaFrame;
+using ave::media::MediaMeta;
+using ave::media::MediaType;
+using ave::media::Message;
+using ave::media::ParseADTSHeader;
+using ave::media::RegisterCodecFactory;
+using ave::media::SimplePassthroughCodec;
 
 class DecoderCallback : public CodecCallback {
  public:
@@ -43,7 +64,7 @@ class DecoderCallback : public CodecCallback {
   }
 
   void OnOutputFormatChanged(
-      const std::shared_ptr<MediaMeta>& format) override {
+      const std::shared_ptr<MediaMeta>& /*format*/) override {
     AVE_LOG(LS_INFO) << "Output format changed";
   }
 
@@ -52,7 +73,7 @@ class DecoderCallback : public CodecCallback {
     has_error_ = true;
   }
 
-  void OnFrameRendered(std::shared_ptr<Message> notify) override {
+  void OnFrameRendered(std::shared_ptr<Message> /*notify*/) override {
     AVE_LOG(LS_VERBOSE) << "Frame rendered";
   }
 
@@ -481,7 +502,7 @@ int main(int argc, char** argv) {
 
             auto meta = MediaMeta::CreatePtr();
             meta->SetDuration(
-                base::TimeDelta::Micros(frame_count * 1000000 / 30));
+                ave::base::TimeDelta::Micros(frame_count * 1000000 / 30));
             input_buffer->format() = meta;
 
             result = codec->QueueInputBuffer(input_index);
@@ -559,7 +580,7 @@ int main(int argc, char** argv) {
           }
 
           output.write(reinterpret_cast<const char*>(output_buffer->data()),
-                       size);
+                       static_cast<std::streamsize>(size));
           output_frame_count++;
           AVE_LOG(LS_VERBOSE) << "Output frame " << output_frame_count << ": "
                               << size << " bytes";

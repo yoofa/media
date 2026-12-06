@@ -233,15 +233,11 @@ bool RtpPacketHistory::GetPacketState(uint16_t sequence_number) const {
 
 bool RtpPacketHistory::VerifyRtt(
     const RtpPacketHistory::StoredPacket& packet) const {
-  if (packet.times_retransmitted() > 0 &&
-      clock_->CurrentTime() - packet.send_time() < rtt_) {
-    // This packet has already been retransmitted once, and the time since
-    // that even is lower than on RTT. Ignore request as this packet is
-    // likely already in the network pipe.
-    return false;
-  }
-
-  return true;
+  // If this packet has already been retransmitted once, and the time since
+  // that event is lower than one RTT, ignore request as this packet is
+  // likely already in the network pipe.
+  return packet.times_retransmitted() <= 0 ||
+         clock_->CurrentTime() - packet.send_time() >= rtt_;
 }
 
 std::unique_ptr<RtpPacketToSend> RtpPacketHistory::GetPayloadPaddingPacket() {

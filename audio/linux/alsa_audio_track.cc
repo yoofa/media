@@ -8,6 +8,7 @@
 #include "media/audio/linux/alsa_audio_track.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 #include "base/logging.h"
@@ -529,16 +530,16 @@ uint64_t AlsaAudioTrack::CallbackThreadFunc() {
   // Check available space in the buffer
   snd_pcm_sframes_t avail = LATE(snd_pcm_avail_update)(handle_);
   if (avail < 0) {
-    if (RecoverIfNeeded(avail) < 0) {
+    if (RecoverIfNeeded(static_cast<int>(avail)) < 0) {
       AVE_LOG(LS_ERROR) << "Cannot recover from error: "
-                        << LATE(snd_strerror)(avail);
+                        << LATE(snd_strerror)(static_cast<int>(avail));
       return 1000;  // Retry after 1ms
     }
     return 0;
   }
 
   // If there's enough space for at least one period, request data via callback
-  if (avail >= static_cast<snd_pcm_sframes_t>(period_size_)) {
+  if (std::cmp_greater_equal(avail, period_size_)) {
     size_t buffer_bytes = period_size_ * frameSize();
 
     // Request data from callback
@@ -565,8 +566,9 @@ uint64_t AlsaAudioTrack::CallbackThreadFunc() {
       }
 
       if (ret < 0) {
-        if (RecoverIfNeeded(ret) < 0) {
-          AVE_LOG(LS_ERROR) << "Write error: " << LATE(snd_strerror)(ret);
+        if (RecoverIfNeeded(static_cast<int>(ret)) < 0) {
+          AVE_LOG(LS_ERROR)
+              << "Write error: " << LATE(snd_strerror)(static_cast<int>(ret));
           return 1000;
         }
         continue;

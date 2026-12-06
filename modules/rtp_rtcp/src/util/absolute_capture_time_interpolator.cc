@@ -86,9 +86,9 @@ AbsoluteCaptureTimeInterpolator::OnReceivePacket(
     //                         (receive_time - *first_packet_time_).ms());
     first_extension_time_ = receive_time;
   }
-  int64_t ntp_delta =
+  auto ntp_delta = static_cast<int64_t>(
       uint64_t{clock_->ConvertTimestampToNtpTime(receive_time)} -
-      received_extension->absolute_capture_timestamp;
+      received_extension->absolute_capture_timestamp);
   base::TimeDelta capture_delta =
       base::TimeDelta::Micros(Q32x32ToInt64Us(ntp_delta));
   // TODO: Add histogram support if needed

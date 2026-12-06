@@ -31,8 +31,9 @@ uint64_t SampleTable::DecodeDurationTicks() const {
   uint64_t duration = 0;
   for (const auto& entry : stts_entries_) {
     const uint64_t span = uint64_t{entry.sample_count} * entry.sample_delta;
-    if (span > UINT64_MAX - duration)
+    if (span > UINT64_MAX - duration) {
       return UINT64_MAX;
+    }
     duration += span;
   }
   return duration;

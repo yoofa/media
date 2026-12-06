@@ -5,10 +5,12 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -136,8 +138,8 @@ bool ParseClientPorts(const std::string& transport,
 }
 
 std::string BuildSdp() {
-  char buffer[512];
-  std::snprintf(buffer, sizeof(buffer),
+  std::array<char, 512> buffer{};
+  std::snprintf(buffer.data(), buffer.size(),
                 "v=0\r\n"
                 "o=- 0 0 IN IP4 127.0.0.1\r\n"
                 "s=AVE RTSP Demo\r\n"
@@ -145,7 +147,7 @@ std::string BuildSdp() {
                 "m=video 0 RTP/AVP %d\r\n"
                 "a=rtpmap:%d H264/%d\r\n",
                 kPayloadType, kPayloadType, kVideoPayloadTypeFrequency);
-  return {buffer};
+  return {buffer.data()};
 }
 
 std::string BuildResponse(int32_t code,
@@ -228,21 +230,21 @@ class RtspServer final : public sigslot::has_slots<> {
   bool Start() {
     listen_socket_.reset(socket_server_.CreateSocket(AF_INET, SOCK_STREAM));
     if (!listen_socket_) {
-      printf("Failed to create listen socket\n");
+      std::cout << "Failed to create listen socket\n";
       return false;
     }
     SocketAddress bind_addr("0.0.0.0", port_);
     if (listen_socket_->Bind(bind_addr) < 0) {
-      printf("Bind failed on %s\n", bind_addr.ToString().c_str());
+      std::cout << "Bind failed on " << bind_addr.ToString() << '\n';
       return false;
     }
     if (listen_socket_->Listen(1) < 0) {
-      printf("Listen failed on %s\n", bind_addr.ToString().c_str());
+      std::cout << "Listen failed on " << bind_addr.ToString() << '\n';
       return false;
     }
     socket_server_.Update(static_cast<SocketDispatcher*>(listen_socket_.get()));
     listen_socket_->SignalReadEvent.connect(this, &RtspServer::OnAccept);
-    printf("RTSP server listening on %s\n", bind_addr.ToString().c_str());
+    std::cout << "RTSP server listening on " << bind_addr.ToString() << '\n';
     return true;
   }
 
@@ -268,7 +270,7 @@ class RtspServer final : public sigslot::has_slots<> {
       return;
     }
     connection_ = std::make_unique<RtspConnection>(this, client_socket, peer);
-    printf("Accepted RTSP client %s\n", peer.ToString().c_str());
+    std::cout << "Accepted RTSP client " << peer.ToString() << '\n';
   }
 
   uint16_t port_;
@@ -280,7 +282,7 @@ class RtspServer final : public sigslot::has_slots<> {
 
 void RtspConnection::OnClose(AsyncPacketSocket* /* socket */,
                              int32_t /* error */) {
-  printf("RTSP client disconnected\n");
+  std::cout << "RTSP client disconnected\n";
   if (server_) {
     server_->OnConnectionClosed();
   }

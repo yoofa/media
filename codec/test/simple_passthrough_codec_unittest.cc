@@ -35,14 +35,14 @@ class TestCallback : public CodecCallback {
     last_output_index_ = index;
   }
   void OnOutputFormatChanged(
-      const std::shared_ptr<MediaMeta>& format) override {
+      const std::shared_ptr<MediaMeta>& /*format*/) override {
     format_changed_count_++;
   }
   void OnError(status_t error) override {
     error_count_++;
     last_error_ = error;
   }
-  void OnFrameRendered(std::shared_ptr<Message> notify) override {
+  void OnFrameRendered(std::shared_ptr<Message> /*notify*/) override {
     frame_rendered_count_++;
   }
 
@@ -167,13 +167,13 @@ TEST_F(SimplePassthroughCodecTest, PassthroughDataIntegrity) {
   EXPECT_EQ(codec_->SetCallback(callback_.get()), OK);
   EXPECT_EQ(codec_->Start(), OK);
 
-  // Get input buffer and write test data
-  ssize_t input_idx = codec_->DequeueInputBuffer(100);
-  ASSERT_GE(input_idx, 0);
+  // In async callback mode, Start() delivers available input buffers via
+  // OnInputBufferAvailable().
+  ASSERT_GT(callback_->input_available_count_.load(), 0);
+  size_t input_idx = callback_->last_input_index_.load();
 
   std::shared_ptr<CodecBuffer> input_buffer;
-  EXPECT_EQ(
-      codec_->GetInputBuffer(static_cast<size_t>(input_idx), input_buffer), OK);
+  EXPECT_EQ(codec_->GetInputBuffer(input_idx, input_buffer), OK);
 
   const char* test_data = "PassthroughTestData12345";
   size_t data_len = std::strlen(test_data);
@@ -181,12 +181,13 @@ TEST_F(SimplePassthroughCodecTest, PassthroughDataIntegrity) {
   input_buffer->SetRange(0, data_len);
 
   // Queue input
-  EXPECT_EQ(codec_->QueueInputBuffer(static_cast<size_t>(input_idx)), OK);
+  EXPECT_EQ(codec_->QueueInputBuffer(input_idx), OK);
 
   // Wait for processing
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
-  // Dequeue output
+  // Verify async callback fired and dequeue output
+  EXPECT_GT(callback_->output_available_count_.load(), 0);
   ssize_t output_idx = codec_->DequeueOutputBuffer(100);
   ASSERT_GE(output_idx, 0);
 
@@ -221,7 +222,7 @@ TEST_F(SimplePassthroughCodecTest, MultipleFramePassthrough) {
         OK);
 
     // Write unique data per frame
-    uint8_t fill_value = static_cast<uint8_t>(i + 1);
+    auto fill_value = static_cast<uint8_t>(i + 1);
     std::memset(input_buffer->data(), fill_value, 100);
     input_buffer->SetRange(0, 100);
     EXPECT_EQ(codec_->QueueInputBuffer(static_cast<size_t>(input_idx)), OK);

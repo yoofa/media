@@ -23,12 +23,13 @@ jni_zero::ScopedJavaLocalRef<jobject> CreateJavaVideoFrame(JNIEnv* env,
                                                            int rotation,
                                                            const uint8_t* data,
                                                            size_t data_size) {
-  // Create a direct ByteBuffer wrapping the frame data
-  jobject raw_buffer =
-      env->NewDirectByteBuffer(const_cast<uint8_t*>(data), data_size);
+  // Create a direct ByteBuffer wrapping the frame data.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  jobject raw_buffer = env->NewDirectByteBuffer(const_cast<uint8_t*>(data),
+                                                static_cast<jlong>(data_size));
   if (!raw_buffer) {
     AVE_LOG(LS_ERROR) << "Failed to create ByteBuffer for VideoFrame";
-    return jni_zero::ScopedJavaLocalRef<jobject>();
+    return {};
   }
   jni_zero::ScopedJavaLocalRef<jobject> byte_buffer =
       jni_zero::ScopedJavaLocalRef<jobject>::Adopt(env, raw_buffer);

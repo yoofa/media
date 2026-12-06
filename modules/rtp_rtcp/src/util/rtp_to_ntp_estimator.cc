@@ -57,8 +57,8 @@ void RtpToNtpEstimator::UpdateParameters() {
     avg_x += x(m);
     avg_y += y(m);
   }
-  avg_x /= n;
-  avg_y /= n;
+  avg_x /= static_cast<double>(n);
+  avg_y /= static_cast<double>(n);
 
   double variance_x = 0;
   double covariance_xy = 0;
@@ -103,14 +103,14 @@ RtpToNtpEstimator::UpdateResult RtpToNtpEstimator::UpdateMeasurements(
   if (!measurements_.empty()) {
     int64_t old_rtp_timestamp = measurements_.front().unwrapped_rtp_timestamp;
     auto old_ntp = static_cast<uint64_t>(measurements_.front().ntp_time);
-    if (ntp_new <= old_ntp || ntp_new > old_ntp + kMaxAllowedRtcpNtpInterval) {
+    if (ntp_new <= old_ntp || ntp_new > old_ntp + kMaxAllowedRtcpNtpInterval ||
+        unwrapped_rtp_timestamp - old_rtp_timestamp > (1 << 25)) {
+      // Sanity check: NTP must advance within bounds and RTP must not jump too
+      // far into the future.
       invalid_sample = true;
     } else if (unwrapped_rtp_timestamp <= old_rtp_timestamp) {
       AVE_LOG(LS_WARNING)
           << "Newer RTCP SR report with older RTP timestamp, dropping";
-      invalid_sample = true;
-    } else if (unwrapped_rtp_timestamp - old_rtp_timestamp > (1 << 25)) {
-      // Sanity check. No jumps too far into the future in rtp.
       invalid_sample = true;
     }
   }

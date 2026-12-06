@@ -446,7 +446,8 @@ void RtpSenderEgress::UpdateRtpStats(base::Timestamp now,
   }
   counters->transmitted.Add(counter);
 
-  send_rates_[static_cast<size_t>(packet_type)].Update(packet_size, now);
+  send_rates_[static_cast<size_t>(packet_type)].Update(
+      static_cast<int64_t>(packet_size), now);
   if (bitrate_callback_) {
     send_rates = GetSendRates(now);
   }

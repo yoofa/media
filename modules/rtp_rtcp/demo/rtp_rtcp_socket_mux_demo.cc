@@ -6,8 +6,8 @@
  */
 
 #include <chrono>
-#include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -183,7 +183,7 @@ class DemoEndpoint final : public sigslot::has_slots<> {
       module_->TrySendPacket(std::move(packet), PacedPacketInfo());
       module_->OnSendingRtpFrame(next_timestamp_, clock_->CurrentTime().ms(),
                                  kPayloadType, false);
-      printf("[%s] RTP sent: %s\n", name_.c_str(), message.c_str());
+      std::cout << '[' << name_ << "] RTP sent: " << message << '\n';
       next_timestamp_ += kTimestampStep;
     }));
   }
@@ -191,7 +191,7 @@ class DemoEndpoint final : public sigslot::has_slots<> {
   void SendRtcpReport() {
     worker_queue_->PostTask(ave::base::toTask([this]() {
       module_->SendRTCP(RTCPPacketType::kRtcpReport);
-      printf("[%s] RTCP report sent\n", name_.c_str());
+      std::cout << '[' << name_ << "] RTCP report sent\n";
     }));
   }
 
@@ -220,39 +220,42 @@ class DemoEndpoint final : public sigslot::has_slots<> {
                 const SocketAddress& /* addr */,
                 int64_t /* timestamp */) {
     std::vector<uint8_t> packet(data, data + size);
-    worker_queue_->PostTask(ave::base::toTask([this, packet = std::move(
-                                                         packet)]() mutable {
-      std::span<const uint8_t> view(packet.data(), packet.size());
-      if (IsRtcpPacket(view)) {
-        module_->IncomingRtcpPacket(view);
-        printf("[%s] RTCP received (%zu bytes)\n", name_.c_str(), view.size());
-        return;
-      }
-      if (!IsRtpPacket(view)) {
-        printf("[%s] Unknown packet (%zu bytes)\n", name_.c_str(), view.size());
-        return;
-      }
+    worker_queue_->PostTask(
+        ave::base::toTask([this, packet = std::move(packet)]() mutable {
+          std::span<const uint8_t> view(packet.data(), packet.size());
+          if (IsRtcpPacket(view)) {
+            module_->IncomingRtcpPacket(view);
+            std::cout << '[' << name_ << "] RTCP received (" << view.size()
+                      << " bytes)\n";
+            return;
+          }
+          if (!IsRtpPacket(view)) {
+            std::cout << '[' << name_ << "] Unknown packet (" << view.size()
+                      << " bytes)\n";
+            return;
+          }
 
-      RtpPacketReceived rtp_packet;
-      if (!rtp_packet.Parse(view)) {
-        printf("[%s] Failed to parse RTP packet\n", name_.c_str());
-        return;
-      }
+          RtpPacketReceived rtp_packet;
+          if (!rtp_packet.Parse(view)) {
+            std::cout << '[' << name_ << "] Failed to parse RTP packet\n";
+            return;
+          }
 
-      rtp_packet.set_arrival_time(clock_->CurrentTime());
-      rtp_packet.set_payload_type_frequency(kVideoPayloadTypeFrequency);
-      receive_statistics_->OnRtpPacket(rtp_packet);
+          rtp_packet.set_arrival_time(clock_->CurrentTime());
+          rtp_packet.set_payload_type_frequency(kVideoPayloadTypeFrequency);
+          receive_statistics_->OnRtpPacket(rtp_packet);
 
-      auto payload = rtp_packet.payload();
-      std::string message;
-      if (!payload.empty()) {
-        message.assign(reinterpret_cast<const char*>(payload.data()),
-                       payload.size());
-      }
-      printf("[%s] RTP recv ssrc=%u seq=%u ts=%u payload=\"%s\"\n",
-             name_.c_str(), rtp_packet.Ssrc(), rtp_packet.SequenceNumber(),
-             rtp_packet.Timestamp(), message.c_str());
-    }));
+          auto payload = rtp_packet.payload();
+          std::string message;
+          if (!payload.empty()) {
+            message.assign(reinterpret_cast<const char*>(payload.data()),
+                           payload.size());
+          }
+          std::cout << '[' << name_ << "] RTP recv ssrc=" << rtp_packet.Ssrc()
+                    << " seq=" << rtp_packet.SequenceNumber()
+                    << " ts=" << rtp_packet.Timestamp() << " payload=\""
+                    << message << "\"\n";
+        }));
   }
 
   const std::string name_;

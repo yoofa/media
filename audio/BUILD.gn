@@ -152,13 +152,6 @@ ave_library("linux_pulse_symbol") {
   ]
   deps = [ ":linux_symbol_binding" ]
 }
-ave_library("pulseaudio_symbol") {
-  sources = [
-    "pulseaudio/pulseaudio_symbol_table.cc",
-    "pulseaudio/pulseaudio_symbol_table.h",
-  ]
-  deps = [ ":linux_symbol_binding" ]
-}
 
 # linux alsa device
 ave_library("alsa_audio_device") {

@@ -87,7 +87,7 @@ void ParseRefIndices(base::BitstreamReader& parser, RTPVideoHeaderVP9* vp9) {
       return;
     }
 
-    uint8_t p_diff = static_cast<uint8_t>(parser.ReadBits(7));
+    auto p_diff = static_cast<uint8_t>(parser.ReadBits(7));
     n_bit = parser.Read<bool>();
 
     vp9->pid_diff[vp9->num_ref_pics] = p_diff;
@@ -96,7 +96,8 @@ void ParseRefIndices(base::BitstreamReader& parser, RTPVideoHeaderVP9* vp9) {
       // TODO(asapersson): Max should correspond to the picture id of last wrap.
       scaled_pid += vp9->max_picture_id + 1;
     }
-    vp9->ref_picture_id[vp9->num_ref_pics++] = scaled_pid - p_diff;
+    vp9->ref_picture_id[vp9->num_ref_pics++] =
+        static_cast<int16_t>(scaled_pid - p_diff);
   } while (n_bit);
 }
 
@@ -226,7 +227,7 @@ int32_t VideoRtpDepacketizerVp9::ParseRtpPayload(
   }
   // vp9 descriptor is byte aligned.
   AVE_DCHECK_EQ(num_remaining_bits % 8, 0);
-  return rtp_payload.size() - num_remaining_bits / 8;
+  return static_cast<int32_t>(rtp_payload.size()) - num_remaining_bits / 8;
 }
 }  // namespace rtp_rtcp
 }  // namespace media

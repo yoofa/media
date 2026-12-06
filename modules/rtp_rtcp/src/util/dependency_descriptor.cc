@@ -28,7 +28,7 @@ std::vector<DecodeTargetIndication> StringToDecodeTargetIndications(
   std::vector<DecodeTargetIndication> dtis;
   dtis.reserve(symbols.size());
   for (char symbol : symbols) {
-    DecodeTargetIndication indication;
+    DecodeTargetIndication indication = DecodeTargetIndication::kNotPresent;
     switch (symbol) {
       case '-':
         indication = DecodeTargetIndication::kNotPresent;

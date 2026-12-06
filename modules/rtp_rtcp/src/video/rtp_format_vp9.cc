@@ -318,8 +318,9 @@ RtpPacketizerVp9::RtpPacketizerVp9(std::span<const uint8_t> payload,
                                    PayloadSizeLimits limits,
                                    const RTPVideoHeaderVP9& hdr)
     : hdr_(RemoveInactiveSpatialLayers(hdr)),
-      header_size_(PayloadDescriptorLengthMinusSsData(hdr_)),
-      first_packet_extra_header_size_(SsDataLength(hdr_)),
+      header_size_(
+          static_cast<int32_t>(PayloadDescriptorLengthMinusSsData(hdr_))),
+      first_packet_extra_header_size_(static_cast<int32_t>(SsDataLength(hdr_))),
       remaining_payload_(payload) {
   AVE_CHECK_EQ(hdr_.first_active_layer, 0);
 
@@ -327,7 +328,8 @@ RtpPacketizerVp9::RtpPacketizerVp9(std::span<const uint8_t> payload,
   limits.first_packet_reduction_len += first_packet_extra_header_size_;
   limits.single_packet_reduction_len += first_packet_extra_header_size_;
   if (!payload.empty()) {
-    payload_sizes_ = SplitAboutEqually(payload.size(), limits);
+    payload_sizes_ =
+        SplitAboutEqually(static_cast<int32_t>(payload.size()), limits);
   }
   current_packet_ = payload_sizes_.begin();
 }

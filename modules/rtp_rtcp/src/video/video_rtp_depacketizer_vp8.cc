@@ -94,7 +94,7 @@ int32_t ParseVP8Descriptor(RTPVideoHeaderVP8* vp8,
       return kFailedToParse;
     }
 
-    vp8->pictureId = (*data & 0x7F);
+    vp8->pictureId = static_cast<int16_t>(*data & 0x7F);
     if (*data & 0x80) {
       data++;
       parsed_bytes++;
@@ -102,7 +102,7 @@ int32_t ParseVP8Descriptor(RTPVideoHeaderVP8* vp8,
         return kFailedToParse;
       }
       // PictureId is 15 bits
-      vp8->pictureId = (vp8->pictureId << 8) + *data;
+      vp8->pictureId = static_cast<int16_t>((vp8->pictureId << 8) + *data);
     }
     data++;
     parsed_bytes++;
@@ -181,7 +181,8 @@ int32_t VideoRtpDepacketizerVp8::ParseRtpPayload(
   video_header->is_first_packet_in_frame =
       vp8_header.beginningOfPartition && vp8_header.partitionId == 0;
 
-  int32_t vp8_payload_size = rtp_payload.size() - descriptor_size;
+  auto vp8_payload_size =
+      static_cast<int32_t>(rtp_payload.size()) - descriptor_size;
   if (vp8_payload_size == 0) {
     AVE_LOG(LS_WARNING) << "Empty vp8 payload.";
     return kFailedToParse;

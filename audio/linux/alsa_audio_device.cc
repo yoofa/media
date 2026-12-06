@@ -27,17 +27,17 @@
 #undef snd_ctl_card_info_alloca
 #define snd_ctl_card_info_alloca(ptr)                        \
   do {                                                       \
-    *ptr = static_cast<snd_ctl_card_info_t*>(                \
+    *(ptr) = static_cast<snd_ctl_card_info_t*>(              \
         __builtin_alloca(LATE(snd_ctl_card_info_sizeof)())); \
-    memset(*ptr, 0, LATE(snd_ctl_card_info_sizeof)());       \
+    memset(*(ptr), 0, LATE(snd_ctl_card_info_sizeof)());     \
   } while (0)
 
 #undef snd_pcm_info_alloca
 #define snd_pcm_info_alloca(pInfo)                      \
   do {                                                  \
-    *pInfo = static_cast<snd_pcm_info_t*>(              \
+    *(pInfo) = static_cast<snd_pcm_info_t*>(            \
         __builtin_alloca(LATE(snd_pcm_info_sizeof)())); \
-    memset(*pInfo, 0, LATE(snd_pcm_info_sizeof)());     \
+    memset(*(pInfo), 0, LATE(snd_pcm_info_sizeof)());   \
   } while (0)
 
 namespace ave {
@@ -93,9 +93,9 @@ AlsaAudioDevice::GetSupportedAudioDevices() {
 }
 
 status_t AlsaAudioDevice::SetAudioInputDevice(int device_id) {
-  auto it = std::find_if(
-      audio_devices_.begin(), audio_devices_.end(),
-      [device_id](const auto& pair) { return pair.first == device_id; });
+  auto it = std::ranges::find_if(audio_devices_, [device_id](const auto& pair) {
+    return pair.first == device_id;
+  });
 
   if (it == audio_devices_.end()) {
     return -EINVAL;
@@ -106,9 +106,9 @@ status_t AlsaAudioDevice::SetAudioInputDevice(int device_id) {
 }
 
 status_t AlsaAudioDevice::SetAudioOutputDevice(int device_id) {
-  auto it = std::find_if(
-      audio_devices_.begin(), audio_devices_.end(),
-      [device_id](const auto& pair) { return pair.first == device_id; });
+  auto it = std::ranges::find_if(audio_devices_, [device_id](const auto& pair) {
+    return pair.first == device_id;
+  });
 
   if (it == audio_devices_.end()) {
     return -EINVAL;

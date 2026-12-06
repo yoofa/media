@@ -119,14 +119,14 @@ class ESQueue {
   std::shared_ptr<MediaFrame> DequeueAccessUnitHEVC(bool force_flush);
   std::shared_ptr<MediaFrame> DequeueAccessUnitAAC();
   std::shared_ptr<MediaFrame> DequeueAccessUnitLATM();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitEAC3();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitAC3();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitAC4();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGAudio();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGVideo();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitMPEG4Video();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitPCMAudio();
-  std::shared_ptr<MediaFrame> DequeueAccessUnitMetadata();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitEAC3();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitAC3();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitAC4();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGAudio();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGVideo();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEG4Video();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitPCMAudio();
+  static std::shared_ptr<MediaFrame> DequeueAccessUnitMetadata();
 
   // consume a logical (compressed) access unit of size "size",
   // returns its timestamp in us (or -1 if no time information).
