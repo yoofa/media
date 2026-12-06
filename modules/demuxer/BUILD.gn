@@ -1,0 +1,57 @@
+import("//base/build/ave.gni")
+
+group("demuxer") {
+  public_deps = [ ":default_demuxer_factory" ]
+}
+
+ave_source_set("demuxer_interface") {
+  sources = [
+    "demuxer.h",
+    "demuxer_factory.h",
+  ]
+  public_deps = [
+    "//base/data_source:data_source_base",
+    "//media/foundation:media_meta",
+    "//media/foundation:media_source",
+  ]
+}
+
+ave_library("default_demuxer_factory") {
+  sources = [
+    "default_demuxer_factory.cc",
+    "default_demuxer_factory.h",
+  ]
+  public_deps = [ ":demuxer_interface" ]
+  deps = [
+    ":internal_demuxer_factory",
+    "//base:logging",
+  ]
+  if (ave_use_ffmpeg_demuxer) {
+    deps += [ "ffmpeg:ffmpeg_demuxer_factory" ]
+  }
+}
+
+ave_library("internal_demuxer_factory") {
+  sources = [
+    "internal_demuxer_factory.cc",
+    "internal_demuxer_factory.h",
+    "mp4_demuxer.cc",
+    "mp4_demuxer.h",
+  ]
+  public_deps = [
+    ":demuxer_interface",
+    "isobmff",
+  ]
+  deps = [
+    "matroska",
+    "mpeg2:mpeg2_demuxers",
+    "//base:ave_config",
+    "//base:logging",
+    "//base:utils",
+    "//base/units:time_delta",
+    "//media/foundation:media_frame",
+    "//media/foundation:media_meta",
+    "//media/foundation:media_mimes",
+    "//media/foundation:media_source",
+  ]
+}

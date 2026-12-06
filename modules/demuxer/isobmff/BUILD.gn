@@ -1,0 +1,31 @@
+import("//base/build/ave.gni")
+
+ave_library("isobmff") {
+  sources = [
+    "box_reader.cc",
+    "box_reader.h",
+    "box_types.h",
+    "fragmented_mp4_parser.cc",
+    "fragmented_mp4_parser.h",
+    "movie_parser.cc",
+    "movie_parser.h",
+    "sample_table.cc",
+    "sample_table.h",
+  ]
+  public_deps = [
+    "//base/data_source:data_source_base",
+    "//media/foundation:media_frame",
+    "//media/foundation:media_meta",
+  ]
+  deps = [
+    "//base:byte_utils",
+    "//base:logging",
+    "//base:utils",
+    "//base/units:time_delta",
+    "//media/audio:audio_channel_layout",
+    "//media/codec:codec_id",
+    "//media/foundation:aac_util",
+    "//media/foundation:esds",
+    "//media/foundation:media_mimes",
+  ]
+}

@@ -1,0 +1,24 @@
+import("//base/build/ave.gni")
+
+ave_library("ffmpeg_demuxer_factory") {
+  sources = [
+    "ffmpeg_demuxer.cc",
+    "ffmpeg_demuxer.h",
+    "ffmpeg_demuxer_factory.cc",
+    "ffmpeg_demuxer_factory.h",
+  ]
+  public_deps = [ "../:demuxer_interface" ]
+  deps = [
+    "//base:ave_config",
+    "//base:checks",
+    "//base:logging",
+    "//base:utils",
+    "//media/modules/ffmpeg:ffmpeg_utils",
+    "//third_party/ffmpeg",
+  ]
+}
+
+executable("list_ffmpeg_demuxers") {
+  sources = [ "list_ffmpeg_demuxers.cc" ]
+  deps = [ "//third_party/ffmpeg" ]
+}
