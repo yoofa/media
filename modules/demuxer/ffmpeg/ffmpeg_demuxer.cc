@@ -252,7 +252,9 @@ std::optional<DemuxerSniffResult> FFmpegDemuxer::Sniff(
   probe.buf = buffer.data();
   probe.buf_size = static_cast<int>(bytes_read);
   int score = 0;
-  const AVInputFormat* input_format = av_probe_input_format3(&probe, 0, &score);
+  // The probe buffer was read from an already-open DataSource.
+  const AVInputFormat* input_format =
+      av_probe_input_format3(&probe, /*is_opened=*/1, &score);
   if (!input_format) {
     return std::nullopt;
   }
