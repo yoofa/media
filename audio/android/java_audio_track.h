@@ -10,6 +10,8 @@
 
 #include <jni.h>
 
+#include <optional>
+
 #include "media/audio/audio_track.h"
 #include "third_party/jni_zero/java_refs.h"
 
@@ -47,7 +49,11 @@ class JavaAudioTrack : public AudioTrack {
   int64_t GetBufferDurationInUs() const override;
 
   status_t Open(audio_config_t config, AudioCallback cb, void* cookie) override;
-  ssize_t Write(const void* buffer, size_t size, bool blocking) override;
+  using AudioTrack::Write;
+  ssize_t Write(const void* buffer,
+                size_t size,
+                bool blocking,
+                std::optional<int64_t> pts_ns) override;
   status_t Start() override;
   void Stop() override;
   void Flush() override;
@@ -55,9 +61,6 @@ class JavaAudioTrack : public AudioTrack {
   void Close() override;
 
  private:
-  // Convert native audio_format_t to AudioSink encoding constant.
-  static int ToAudioSinkEncoding(audio_format_t format);
-
   jni_zero::ScopedJavaGlobalRef<jobject> j_audio_sink_;
   AudioConfig config_{};
   bool opened_ = false;

@@ -9,8 +9,10 @@
 #define AUDIO_TRACK_H
 
 #include <functional>
+#include <optional>
 
 #include "audio.h"
+#include "base/errors.h"
 #include "base/types.h"
 
 namespace ave {
@@ -71,11 +73,15 @@ class AudioTrack {
    * buffer, unless an error occurs or the copy operation is
    * prematurely stopped.
    */
-  virtual ssize_t Write(const void* buffer, size_t size, bool blocking) = 0;
+  // pts_ns is a media presentation timestamp for hardware A/V sync.
+  // Backends without timed writes return INVALID_OPERATION when it is present.
+  virtual ssize_t Write(const void* buffer,
+                        size_t size,
+                        bool blocking,
+                        std::optional<int64_t> pts_ns) = 0;
 
-  // Write() with blocking
-  ssize_t Write(const void* buffer, size_t size) {
-    return Write(buffer, size, true);
+  ssize_t Write(const void* buffer, size_t size, bool blocking = true) {
+    return Write(buffer, size, blocking, std::nullopt);
   }
 
   virtual status_t Start() = 0;

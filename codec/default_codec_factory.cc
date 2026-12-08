@@ -32,12 +32,18 @@ std::vector<CodecInfo> DefaultCodecFactory::GetSupportedCodecs() {
   return codecs;
 }
 
+bool DefaultCodecFactory::SupportsTunnel(const CodecConfig& config) {
+  return hardware_factory_->SupportsTunnel(config);
+}
+
 std::shared_ptr<Codec> DefaultCodecFactory::CreateCodec(
     const CodecConfig& config) {
   if (auto codec = hardware_factory_->CreateCodec(config)) {
     return codec;
   }
-  return software_factory_->CreateCodec(config);
+  return config.tunnel_audio_session_id == 0
+             ? software_factory_->CreateCodec(config)
+             : nullptr;
 }
 
 }  // namespace media

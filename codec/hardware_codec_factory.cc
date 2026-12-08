@@ -36,6 +36,10 @@ std::vector<CodecInfo> HardwareCodecFactory::GetSupportedCodecs() {
   return {};
 }
 
+bool HardwareCodecFactory::SupportsTunnel(const CodecConfig& config) {
+  return platform_factory_ && platform_factory_->SupportsTunnel(config);
+}
+
 std::shared_ptr<Codec> HardwareCodecFactory::CreateCodec(
     const CodecConfig& config) {
   return platform_factory_ ? platform_factory_->CreateCodec(config) : nullptr;

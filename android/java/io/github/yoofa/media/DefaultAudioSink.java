@@ -79,7 +79,14 @@ public class DefaultAudioSink implements AudioSink {
     private long lastRawPlaybackHeadSampleTimeMs;
 
     @Override
-    public boolean open(int sampleRate, int channelCount, int encoding) {
+    public boolean open(AudioConfig config) {
+        int sampleRate = config.sampleRate;
+        int channelCount = config.channelCount;
+        // Preserve the default sink's PCM16 fallback for unmapped native formats.
+        int encoding = config.encoding < 0 ? ENCODING_PCM_16BIT : config.encoding;
+        boolean hwAvSync = config.hwAvSync;
+        int sessionId = config.audioSessionId;
+        if (hwAvSync && sessionId <= 0) return false;
         Log.i(
                 TAG,
                 "open: sampleRate="
@@ -123,18 +130,8 @@ public class DefaultAudioSink implements AudioSink {
         int bufferSize = minBufferSize * 4;
 
         try {
-            AudioAttributes attrs =
-                    new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                            .build();
-
-            AudioFormat format =
-                    new AudioFormat.Builder()
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(channelMask)
-                            .setEncoding(androidEncoding)
-                            .build();
+            AudioAttributes attrs = buildAttributes(hwAvSync);
+            AudioFormat format = buildFormat(sampleRate, channelMask, androidEncoding);
 
             AudioTrack.Builder builder =
                     new AudioTrack.Builder()
@@ -142,14 +139,24 @@ public class DefaultAudioSink implements AudioSink {
                             .setAudioFormat(format)
                             .setBufferSizeInBytes(bufferSize)
                             .setTransferMode(AudioTrack.MODE_STREAM)
-                            .setSessionId(AudioManager.AUDIO_SESSION_ID_GENERATE);
+                            .setSessionId(
+                                    sessionId > 0
+                                            ? sessionId
+                                            : AudioManager.AUDIO_SESSION_ID_GENERATE);
             if (isCompressed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                builder.setOffloadedPlayback(true);
+                boolean offload = true;
+                if (hwAvSync && Build.VERSION.SDK_INT >= 33) {
+                    int support = AudioManager.getDirectPlaybackSupport(format, attrs);
+                    if (support == AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED) return false;
+                    offload = (support & AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED) == 0;
+                }
+                builder.setOffloadedPlayback(offload);
             }
 
             audioTrack = builder.build();
 
-            if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
+            if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED
+                    || (sessionId > 0 && audioTrack.getAudioSessionId() != sessionId)) {
                 Log.e(TAG, "AudioTrack failed to initialize");
                 audioTrack.release();
                 audioTrack = null;
@@ -185,11 +192,19 @@ public class DefaultAudioSink implements AudioSink {
 
     @Override
     public int write(ByteBuffer data, int size, boolean block) {
-        if (audioTrack == null) {
-            return -1;
-        }
-        int writeMode = block ? AudioTrack.WRITE_BLOCKING : AudioTrack.WRITE_NON_BLOCKING;
-        int written = audioTrack.write(data, size, writeMode);
+        if (audioTrack == null) return AudioTrack.ERROR_INVALID_OPERATION;
+        int mode = block ? AudioTrack.WRITE_BLOCKING : AudioTrack.WRITE_NON_BLOCKING;
+        return accountForWrite(audioTrack.write(data, size, mode));
+    }
+
+    @Override
+    public int write(ByteBuffer data, int size, boolean block, long timestampNs) {
+        if (audioTrack == null) return AudioTrack.ERROR_INVALID_OPERATION;
+        int mode = block ? AudioTrack.WRITE_BLOCKING : AudioTrack.WRITE_NON_BLOCKING;
+        return accountForWrite(audioTrack.write(data, size, mode, timestampNs));
+    }
+
+    private int accountForWrite(int written) {
         if (written > 0 && !isCompressed) {
             framesWritten += written / frameSize;
         }
@@ -197,11 +212,16 @@ public class DefaultAudioSink implements AudioSink {
     }
 
     @Override
-    public void start() {
-        if (audioTrack != null) {
+    public boolean start() {
+        if (audioTrack == null) return false;
+        try {
             Log.i(TAG, "start");
             resetTimestampPolling();
             audioTrack.play();
+            return audioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING;
+        } catch (IllegalStateException e) {
+            Log.w(TAG, "Unable to start AudioTrack", e);
+            return false;
         }
     }
 
@@ -755,7 +775,23 @@ public class DefaultAudioSink implements AudioSink {
         return 0;
     }
 
-    private static int toAndroidEncoding(int avpEncoding) {
+    static AudioAttributes buildAttributes(boolean hwAvSync) {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                .setFlags(hwAvSync ? AudioAttributes.FLAG_HW_AV_SYNC : 0)
+                .build();
+    }
+
+    static AudioFormat buildFormat(int sampleRate, int channelMask, int androidEncoding) {
+        return new AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setChannelMask(channelMask)
+                .setEncoding(androidEncoding)
+                .build();
+    }
+
+    static int toAndroidEncoding(int avpEncoding) {
         switch (avpEncoding) {
             case AudioSink.ENCODING_PCM_16BIT:
                 return AudioFormat.ENCODING_PCM_16BIT;
@@ -786,7 +822,7 @@ public class DefaultAudioSink implements AudioSink {
         }
     }
 
-    private static int channelCountToMask(int channelCount) {
+    static int channelCountToMask(int channelCount) {
         switch (channelCount) {
             case 1:
                 return AudioFormat.CHANNEL_OUT_MONO;
@@ -817,7 +853,7 @@ public class DefaultAudioSink implements AudioSink {
         }
     }
 
-    private static boolean isCompressedEncoding(int avpEncoding) {
+    static boolean isCompressedEncoding(int avpEncoding) {
         return avpEncoding >= AudioSink.ENCODING_AC3;
     }
 

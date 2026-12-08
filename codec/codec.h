@@ -60,6 +60,7 @@ struct CodecConfig {
   std::shared_ptr<VideoRender> video_render;
   std::shared_ptr<Crypto> crypto;
   std::shared_ptr<MediaMeta> format;
+  int32_t tunnel_audio_session_id = 0;
 
   std::string GetMime() const {
     if (!info.mime.empty()) {
@@ -87,6 +88,7 @@ struct CodecConfig {
 class Codec {
  public:
   virtual ~Codec() = default;
+  virtual bool IsTunneled() const { return false; }
 
   // video_render: decoder -> video render path
   virtual status_t Configure(const std::shared_ptr<CodecConfig>& config) = 0;

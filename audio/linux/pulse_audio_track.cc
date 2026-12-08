@@ -252,7 +252,13 @@ status_t PulseAudioTrack::Open(audio_config_t config,
   return 0;
 }
 
-ssize_t PulseAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
+ssize_t PulseAudioTrack::Write(const void* buffer,
+                               size_t size,
+                               bool blocking,
+                               std::optional<int64_t> pts_ns) {
+  if (pts_ns) {
+    return INVALID_OPERATION;
+  }
   if (!ready_ || !playing_) {
     return -EINVAL;
   }

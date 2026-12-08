@@ -440,7 +440,11 @@ void AAudioAudioTrack::RestartAfterDisconnect(std::stop_token stop_token) {
 
 ssize_t AAudioAudioTrack::Write(const void* buffer,
                                 size_t size,
-                                bool blocking) {
+                                bool blocking,
+                                std::optional<int64_t> pts_ns) {
+  if (pts_ns) {
+    return INVALID_OPERATION;
+  }
   std::scoped_lock lock(stream_mutex_);
   if (!stream_ || callback_) {
     return -EINVAL;  // callback mode doesn't use Write

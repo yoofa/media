@@ -7,6 +7,7 @@
 package io.github.yoofa.media;
 
 import org.jni_zero.CalledByNative;
+import org.jni_zero.JniType;
 
 import java.nio.ByteBuffer;
 
@@ -41,16 +42,9 @@ public interface AudioSink {
     int ENCODING_E_AC3_JOC = 16;
     int ENCODING_AC4 = 17;
 
-    /**
-     * Open an audio track with the given configuration.
-     *
-     * @param sampleRate Sample rate in Hz.
-     * @param channelCount Number of audio channels.
-     * @param encoding One of the ENCODING_* constants.
-     * @return true if the track was opened successfully.
-     */
+    /** Opens the output using the requested format, session and synchronization mode. */
     @CalledByNative
-    boolean open(int sampleRate, int channelCount, int encoding);
+    boolean open(@JniType("ave::media::AudioConfig") AudioConfig config);
 
     /**
      * Write audio data to the track.
@@ -64,9 +58,15 @@ public interface AudioSink {
     @CalledByNative
     int write(ByteBuffer data, int size, boolean block);
 
-    /** Start playback. */
+    /** Writes audio data with its media presentation timestamp in nanoseconds. */
     @CalledByNative
-    void start();
+    default int write(ByteBuffer data, int size, boolean block, long timestampNs) {
+        return android.media.AudioTrack.ERROR_INVALID_OPERATION;
+    }
+
+    /** Starts playback and returns whether the track entered the playing state. */
+    @CalledByNative
+    boolean start();
 
     /** Stop playback and reset position. */
     @CalledByNative

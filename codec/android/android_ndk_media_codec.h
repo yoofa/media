@@ -60,6 +60,7 @@ class AndroidNdkMediaCodec : public Codec {
   status_t ReleaseOutputBuffer(size_t index, bool render) override;
 
   bool IsValid() const override;
+  bool IsTunneled() const override { return tunneled_; }
 
   void NotifyInputBufferAvailable(size_t index);
   void NotifyOutputBufferAvailable(size_t index,
@@ -104,6 +105,7 @@ class AndroidNdkMediaCodec : public Codec {
   // In surface mode, output buffers contain no accessible pixel data; the
   // caller must use ReleaseOutputBuffer(index, true) to render to the surface.
   bool surface_mode_ = false;
+  bool tunneled_ = false;
   ANativeWindow* surface_ = nullptr;
 
   // NAL length size extracted from AVCC/HVCC configuration record.

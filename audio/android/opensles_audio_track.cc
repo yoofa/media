@@ -140,7 +140,7 @@ status_t OpenSLESAudioTrack::Open(audio_config_t config,
 
     callback_buffers_.resize(kNumBuffers);
     for (size_t i = 0; i < kNumBuffers; ++i) {
-      callback_buffers_[i].reset(new uint8_t[buffer_size_]);
+      callback_buffers_[i].resize(buffer_size_);
     }
     current_buffer_index_ = 0;
   }
@@ -311,7 +311,11 @@ void OpenSLESAudioTrack::Flush() {
 
 ssize_t OpenSLESAudioTrack::Write(const void* buffer,
                                   size_t size,
-                                  bool /*blocking*/) {
+                                  bool /*blocking*/,
+                                  std::optional<int64_t> pts_ns) {
+  if (pts_ns) {
+    return INVALID_OPERATION;
+  }
   if (!player_buffer_queue_ || !is_playing_) {
     return 0;
   }
@@ -343,7 +347,7 @@ void OpenSLESAudioTrack::OnBufferComplete() {
   }
 
   // Get the next buffer
-  uint8_t* buffer = callback_buffers_[current_buffer_index_].get();
+  uint8_t* buffer = callback_buffers_[current_buffer_index_].data();
 
   // Request data from callback
   callback_(this, buffer, buffer_size_, cookie_, CB_EVENT_FILL_BUFFER);

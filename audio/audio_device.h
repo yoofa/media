@@ -77,9 +77,8 @@ class AudioDevice {
   // set audio output device
   virtual status_t SetAudioOutputDevice(int device_id) = 0;
 
-  // Query whether the device supports direct playback of the given format.
-  // Used by passthrough decision logic.
-  virtual bool IsFormatSupported(audio_format_t format) { return false; }
+  // Query the output encoding, sample rate, layout and HW A/V sync requirement.
+  virtual bool IsFormatSupported(const AudioConfig&) { return false; }
 };
 
 }  // namespace media

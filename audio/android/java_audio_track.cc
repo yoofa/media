@@ -10,6 +10,7 @@
 #include <chrono>
 #include <thread>
 
+#include "audio_config_jni.h"
 #include "base/android/jni/jvm.h"
 #include "base/logging.h"
 #include "base/time_utils.h"
@@ -182,17 +183,8 @@ status_t JavaAudioTrack::Open(audio_config_t config,
 
   config_ = config;
 
-  int channel_count = ChannelLayoutToChannelCount(config.channel_layout);
-  int encoding = ToAudioSinkEncoding(config.format);
-
-  AVE_LOG(LS_VERBOSE) << "JavaAudioTrack::Open: sampleRate="
-                      << config.sample_rate << " channels=" << channel_count
-                      << " encoding=" << encoding;
-
   JNIEnv* env = AttachCurrentThreadIfNeeded();
-  bool ok = Java_AudioSink_open(env, j_audio_sink_,
-                                static_cast<int>(config.sample_rate),
-                                channel_count, encoding);
+  const bool ok = Java_AudioSink_open(env, j_audio_sink_, config);
   if (!ok) {
     AVE_LOG(LS_ERROR) << "JavaAudioTrack::Open: Java AudioSink.open failed";
     return INVALID_OPERATION;
@@ -202,7 +194,13 @@ status_t JavaAudioTrack::Open(audio_config_t config,
   return 0;
 }
 
-ssize_t JavaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
+ssize_t JavaAudioTrack::Write(const void* buffer,
+                              size_t size,
+                              bool blocking,
+                              std::optional<int64_t> pts_ns) {
+  if (config_.hw_av_sync != pts_ns.has_value()) {
+    return INVALID_OPERATION;
+  }
   if (!opened_ || !j_audio_sink_.obj()) {
     return -EINVAL;
   }
@@ -231,9 +229,12 @@ ssize_t JavaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
   const int64_t blocking_deadline_ms =
       blocking ? base::TimeMillis() + (compressed ? 20 : 200) : 0;
   while (total_written < size) {
-    jint written = Java_AudioSink_write(env, j_audio_sink_, j_buffer,
-                                        static_cast<int>(size - total_written),
-                                        static_cast<jboolean>(blocking));
+    const int remaining = static_cast<int>(size - total_written);
+    const jint written =
+        pts_ns ? Java_AudioSink_write(env, j_audio_sink_, j_buffer, remaining,
+                                      blocking, *pts_ns)
+               : Java_AudioSink_write(env, j_audio_sink_, j_buffer, remaining,
+                                      blocking);
     if (written == 0 && blocking && base::TimeMillis() < blocking_deadline_ms) {
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
       continue;
@@ -280,8 +281,7 @@ status_t JavaAudioTrack::Start() {
     return -EINVAL;
   }
   JNIEnv* env = AttachCurrentThreadIfNeeded();
-  Java_AudioSink_start(env, j_audio_sink_);
-  return 0;
+  return Java_AudioSink_start(env, j_audio_sink_) ? OK : INVALID_OPERATION;
 }
 
 void JavaAudioTrack::Stop() {
@@ -315,43 +315,6 @@ void JavaAudioTrack::Close() {
   JNIEnv* env = AttachCurrentThreadIfNeeded();
   Java_AudioSink_close(env, j_audio_sink_);
   opened_ = false;
-}
-
-int JavaAudioTrack::ToAudioSinkEncoding(audio_format_t format) {
-  // Must match AudioSink.ENCODING_* constants in AudioSink.java
-  switch (format) {
-    case AUDIO_FORMAT_PCM_16_BIT:
-      return 1;  // ENCODING_PCM_16BIT
-    case AUDIO_FORMAT_PCM_FLOAT:
-      return 2;  // ENCODING_PCM_FLOAT
-    case AUDIO_FORMAT_PCM_8_BIT:
-      return 3;  // ENCODING_PCM_8BIT
-    case AUDIO_FORMAT_PCM_32_BIT:
-      return 4;  // ENCODING_PCM_32BIT
-    case AUDIO_FORMAT_AC3:
-      return 10;  // ENCODING_AC3
-    case AUDIO_FORMAT_E_AC3:
-    case AUDIO_FORMAT_E_AC3_JOC:
-      return 11;  // ENCODING_E_AC3
-    case AUDIO_FORMAT_DTS:
-      return 12;  // ENCODING_DTS
-    case AUDIO_FORMAT_DTS_HD:
-      return 13;  // ENCODING_DTS_HD
-    case AUDIO_FORMAT_AAC_LC:
-      return 14;  // ENCODING_AAC_LC
-    case AUDIO_FORMAT_DOLBY_TRUEHD:
-      return 15;  // ENCODING_DOLBY_TRUEHD
-    case AUDIO_FORMAT_AC4:
-      return 17;  // ENCODING_AC4
-    default:
-      // For any AAC variant, use AAC_LC passthrough
-      if ((format & AUDIO_FORMAT_MAIN_MASK) == AUDIO_FORMAT_AAC ||
-          (format & AUDIO_FORMAT_MAIN_MASK) == AUDIO_FORMAT_AAC_ADTS ||
-          (format & AUDIO_FORMAT_MAIN_MASK) == AUDIO_FORMAT_AAC_LATM) {
-        return 14;  // ENCODING_AAC_LC
-      }
-      return 1;  // default to 16-bit PCM
-  }
 }
 
 }  // namespace android

@@ -17,7 +17,7 @@ namespace ave {
 namespace media {
 
 using DllHandle = void*;
-const DllHandle kInvalidDllHandle = nullptr;
+inline constexpr auto kInvalidDllHandle = nullptr;
 
 // Helper functions
 DllHandle InternalLoadDll(std::string_view dll_name);

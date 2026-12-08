@@ -21,12 +21,12 @@ class AndroidMediaCodecList {
   std::vector<CodecInfo> GetSupportedCodecs() const;
   std::vector<std::string> FindMatchingCodecs(const CodecConfig& config) const;
 
- private:
-  AndroidMediaCodecList();
-  ~AndroidMediaCodecList();
   AndroidMediaCodecList(const AndroidMediaCodecList&) = delete;
   AndroidMediaCodecList& operator=(const AndroidMediaCodecList&) = delete;
 
+ private:
+  AndroidMediaCodecList();
+  ~AndroidMediaCodecList();
   std::unique_ptr<MediaCodecListProvider> provider_;
 };
 

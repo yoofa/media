@@ -38,7 +38,11 @@ class OpenSLESAudioTrack : public AudioTrack {
   void Flush() override;
   void Pause() override;
   void Close() override;
-  ssize_t Write(const void* buffer, size_t size, bool blocking) override;
+  using AudioTrack::Write;
+  ssize_t Write(const void* buffer,
+                size_t size,
+                bool blocking,
+                std::optional<int64_t> pts_ns) override;
 
  private:
   // OpenSL ES exposes a wrapping millisecond counter instead of PCM frames.
@@ -64,7 +68,7 @@ class OpenSLESAudioTrack : public AudioTrack {
 
   // Callback mode support
   static constexpr size_t kNumBuffers = 2;
-  std::vector<std::unique_ptr<uint8_t[]>> callback_buffers_;
+  std::vector<std::vector<uint8_t>> callback_buffers_;
   size_t buffer_size_ = 0;
   size_t current_buffer_index_ = 0;
 };

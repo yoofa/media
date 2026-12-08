@@ -45,7 +45,11 @@ class AAudioAudioTrack : public AudioTrack {
   void Flush() override;
   void Pause() override;
   void Close() override;
-  ssize_t Write(const void* buffer, size_t size, bool blocking) override;
+  using AudioTrack::Write;
+  ssize_t Write(const void* buffer,
+                size_t size,
+                bool blocking,
+                std::optional<int64_t> pts_ns) override;
 
  private:
   status_t OpenLocked();

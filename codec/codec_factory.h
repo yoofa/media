@@ -35,6 +35,8 @@ class CodecFactory {
 
   virtual std::vector<CodecInfo> GetSupportedCodecs() = 0;
 
+  virtual bool SupportsTunnel(const CodecConfig&) { return false; }
+
   // Selects and creates an unconfigured codec using the requested format.
   virtual std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) = 0;
 

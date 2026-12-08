@@ -39,7 +39,6 @@ AlsaAudioTrack::AlsaAudioTrack(AlsaSymbolTable* symbol_table)
       playing_(false),
       period_size_(0),
       buffer_size_(0),
-      callback_buffer_(nullptr),
       callback_running_(false) {}
 
 AlsaAudioTrack::~AlsaAudioTrack() {
@@ -184,7 +183,7 @@ status_t AlsaAudioTrack::Open(audio_config_t config,
   // Initialize callback mode if callback is provided
   if (callback_) {
     size_t buffer_bytes = period_size_ * frameSize();
-    callback_buffer_.reset(new uint8_t[buffer_bytes]);
+    callback_buffer_.resize(buffer_bytes);
 
     task_runner_ = std::make_unique<base::TaskRunner>(
         base::CreateTaskRunnerStdlibFactory()->CreateTaskRunner(
@@ -343,7 +342,13 @@ status_t AlsaAudioTrack::RecoverIfNeeded(int error) {
   return 0;
 }
 
-ssize_t AlsaAudioTrack::Write(const void* buffer, size_t size, bool blocking) {
+ssize_t AlsaAudioTrack::Write(const void* buffer,
+                              size_t size,
+                              bool blocking,
+                              std::optional<int64_t> pts_ns) {
+  if (pts_ns) {
+    return INVALID_OPERATION;
+  }
   if (!ready_ || !playing_) {
     return -EINVAL;
   }
@@ -515,7 +520,7 @@ void AlsaAudioTrack::Close() {
     handle_ = nullptr;
   }
 
-  callback_buffer_.reset();
+  std::vector<uint8_t>().swap(callback_buffer_);
   task_runner_.reset();
 
   ready_ = false;
@@ -543,12 +548,12 @@ uint64_t AlsaAudioTrack::CallbackThreadFunc() {
     size_t buffer_bytes = period_size_ * frameSize();
 
     // Request data from callback
-    callback_(this, callback_buffer_.get(), buffer_bytes, cookie_,
+    callback_(this, callback_buffer_.data(), buffer_bytes, cookie_,
               CB_EVENT_FILL_BUFFER);
 
     // Write the filled buffer to ALSA
     snd_pcm_uframes_t frames_to_write = period_size_;
-    const uint8_t* data = callback_buffer_.get();
+    const uint8_t* data = callback_buffer_.data();
 
     while (frames_to_write > 0 && callback_running_.load()) {
       snd_pcm_sframes_t ret = 0;

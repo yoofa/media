@@ -762,6 +762,13 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
                     ? config->format->stream_type()
                     : config->info.media_type;
   nal_length_size_ = 0;
+  tunneled_ = false;
+  const bool request_tunnel = config->tunnel_audio_session_id > 0;
+  if (request_tunnel && (is_encoder_ || media_type_ != MediaType::VIDEO ||
+                         !config->video_render ||
+                         !config->video_render->android_native_window())) {
+    return BAD_VALUE;
+  }
   AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
                       << " Configure: mime=" << mime_
                       << ", is_encoder=" << is_encoder_;
@@ -771,6 +778,11 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
     AVE_LOG(LS_ERROR) << get_media_type_log_tag(media_type_)
                       << " Configure: failed to create AMediaFormat";
     return UNKNOWN_ERROR;
+  }
+  if (request_tunnel) {
+    AMediaFormat_setInt32(ndk_format, "feature-tunneled-playback", 1);
+    AMediaFormat_setInt32(ndk_format, "audio-session-id",
+                          config->tunnel_audio_session_id);
   }
 
   // For video decoders, check if the video_render provides an ANativeWindow
@@ -831,6 +843,25 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
       nullptr,  // crypto
       is_encoder_ ? AMEDIACODEC_CONFIGURE_FLAG_ENCODE : 0);
 
+  if (status == AMEDIA_OK && request_tunnel) {
+    if (__builtin_available(android 33, *)) {
+      status = AMediaCodec_setOnFrameRenderedCallback(
+          android_media_codec_,
+          [](AMediaCodec*, void* user, int64_t pts_us, int64_t) {
+            auto msg = std::make_shared<Message>();
+            msg->setInt64("pts_us", pts_us);
+            // Android signals tunneled EOS using a special presentation time.
+            if (pts_us == INT64_MAX) {
+              msg->setInt32("eos", 1);
+            }
+            static_cast<AndroidNdkMediaCodec*>(user)->NotifyFrameRendered(msg);
+          },
+          this);
+    } else {
+      status = AMEDIA_ERROR_UNSUPPORTED;
+    }
+  }
+
   AMediaFormat_delete(ndk_format);
 
   if (status != AMEDIA_OK) {
@@ -859,6 +890,7 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
 
   AVE_LOG(LS_VERBOSE) << get_media_type_log_tag(media_type_)
                       << " Configure: success";
+  tunneled_ = request_tunnel;
   return OK;
 }
 

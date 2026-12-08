@@ -40,6 +40,8 @@ using audio_config_t = struct AudioConfig {
   audio_format_t format = AUDIO_FORMAT_DEFAULT;             // audio format
   audio_offload_info_t offload_info;  // offload information
   uint32_t frame_size = 0;            // size of a single frame in bytes
+  bool hw_av_sync = false;
+  int32_t audio_session_id = 0;  // 0 lets the backend allocate a session.
 } __attribute__((aligned(8)));
 
 // Describes how closely an observation represents actual audio presentation.

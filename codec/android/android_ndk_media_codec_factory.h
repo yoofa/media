@@ -19,6 +19,7 @@ class AndroidNdkMediaCodecFactory : public CodecFactory {
   ~AndroidNdkMediaCodecFactory() override;
 
   std::vector<CodecInfo> GetSupportedCodecs() override;
+  bool SupportsTunnel(const CodecConfig& config) override;
   std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) override;
 
   std::string name() const override { return "android_ndk_media_codec"; }

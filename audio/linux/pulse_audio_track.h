@@ -38,7 +38,11 @@ class PulseAudioTrack : public AudioTrack {
   int64_t GetBufferDurationInUs() const override;
 
   status_t Open(audio_config_t config, AudioCallback cb, void* cookie) override;
-  ssize_t Write(const void* buffer, size_t size, bool blocking) override;
+  using AudioTrack::Write;
+  ssize_t Write(const void* buffer,
+                size_t size,
+                bool blocking,
+                std::optional<int64_t> pts_ns) override;
   status_t Start() override;
   void Stop() override;
   void Flush() override;

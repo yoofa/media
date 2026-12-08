@@ -25,6 +25,7 @@ class HardwareCodecFactory : public CodecFactory {
   ~HardwareCodecFactory() override;
 
   std::vector<CodecInfo> GetSupportedCodecs() override;
+  bool SupportsTunnel(const CodecConfig& config) override;
   std::shared_ptr<Codec> CreateCodec(const CodecConfig& config) override;
 
   std::string name() const override { return "hardware"; }
