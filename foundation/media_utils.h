@@ -139,9 +139,7 @@ struct MediaSampleInfo {
 
 /*******************************************************/
 struct AudioTrackInfo {
-  CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
-  base::TimeDelta duration = base::TimeDelta::Zero();
-  int64_t bitrate_bps = -1;
+  int32_t channel_count = 0;
   int64_t sample_rate_hz = -1;
   ChannelLayout channel_layout = CHANNEL_LAYOUT_NONE;
   int64_t samples_per_channel = -1;
@@ -149,14 +147,9 @@ struct AudioTrackInfo {
 
   std::optional<uint64_t> codec_delay_ns;
   std::optional<uint64_t> seek_preroll_ns;
-
-  std::shared_ptr<base::Buffer> private_data;
 };
 
 struct VideoTrackInfo {
-  CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
-  base::TimeDelta duration = base::TimeDelta::Zero();
-  int64_t bitrate_bps = -1;
   int32_t stride = -1;
   int32_t width = -1;
   int32_t height = -1;
@@ -166,17 +159,28 @@ struct VideoTrackInfo {
   ColorSpace color_space;
   FieldOrder field_order = FieldOrder::kUNSPECIFIED;
 
-  int32_t fps = -1;
+  std::pair<int32_t, int32_t> frame_rate = {0, 1};
   std::pair<int32_t, int32_t> sample_aspect_ratio = {1, 1};
-  std::pair<int32_t, int32_t> time_base = {1, 1000};
-
-  int32_t codec_profile = -1;
-  int32_t codec_level = -1;
-
-  std::shared_ptr<base::Buffer> private_data;
 };
 
 struct OtherTrackInfo {};
+
+enum TrackDisposition : uint32_t {
+  kTrackDefault = 1 << 0,
+  kTrackForced = 1 << 1,
+  kTrackCommentary = 1 << 2,
+  kTrackHearingImpaired = 1 << 3,
+  kTrackVisualImpaired = 1 << 4,
+};
+
+struct TrackDescription {
+  std::optional<uint64_t> id;
+  std::string language = "und";
+  std::string title;
+  std::string handler_name;
+  std::string codec_tag;
+  uint32_t disposition = 0;
+};
 
 struct MediaTrackInfo {
   explicit MediaTrackInfo(MediaType type) : track_type(type) {
@@ -198,6 +202,14 @@ struct MediaTrackInfo {
     return std::get<VideoTrackInfo>(track_info);
   }
 
+  TrackDescription description;
+  CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
+  base::TimeDelta duration = base::TimeDelta::Zero();
+  int64_t bitrate_bps = -1;
+  int32_t codec_profile = -1;
+  int32_t codec_level = -1;
+  std::pair<int32_t, int32_t> time_base = {0, 1};
+  std::shared_ptr<base::Buffer> private_data;
   MediaType track_type = MediaType::UNKNOWN;
   std::variant<OtherTrackInfo, AudioTrackInfo, VideoTrackInfo> track_info;
 };

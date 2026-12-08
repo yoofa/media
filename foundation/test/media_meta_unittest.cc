@@ -7,7 +7,7 @@
 
 #include "../media_meta.h"
 #include <optional>
-#include "testing/gtest/include/gtest/gtest.h"
+#include "test/gtest.h"
 
 namespace ave {
 namespace media {
@@ -32,6 +32,36 @@ TEST_F(MediaFormatTest, Creation) {
   auto ptr_format = MediaMeta::CreatePtr();
   EXPECT_NE(ptr_format, nullptr);
   EXPECT_EQ(ptr_format->stream_type(), MediaType::AUDIO);
+}
+
+TEST_F(MediaFormatTest, PreservesFractionalFrameRateAndWideAspectRatio) {
+  track_format_->SetFrameRate({24000, 1001});
+  track_format_->SetSampleAspectRatio({40000, 30000});
+  EXPECT_EQ(track_format_->frame_rate(), std::make_pair(24000, 1001));
+  EXPECT_EQ(track_format_->fps(), 24);
+  EXPECT_EQ(track_format_->sample_aspect_ratio(), std::make_pair(40000, 30000));
+}
+
+TEST_F(MediaFormatTest, SubtitleTrackPreservesCommonMetadata) {
+  auto subtitle =
+      MediaMeta::Create(MediaType::SUBTITLE, MediaMeta::FormatType::kTrack);
+  const uint8_t config = 42;
+  subtitle.SetCodec(CodecId::AVE_CODEC_ID_WEBVTT)
+      .SetBitrate(1200)
+      .SetDuration(base::TimeDelta::Seconds(5))
+      .SetTimeBase({1, 90000})
+      .SetPrivateData(1, &config);
+  subtitle.track_info()->description.language = "zh-Hant";
+  subtitle.track_info()->description.disposition = kTrackForced;
+
+  const auto copy = subtitle;
+  EXPECT_EQ(copy.codec(), CodecId::AVE_CODEC_ID_WEBVTT);
+  EXPECT_EQ(copy.bitrate(), 1200);
+  EXPECT_EQ(copy.duration(), base::TimeDelta::Seconds(5));
+  EXPECT_EQ(copy.time_base(), std::make_pair(1, 90000));
+  EXPECT_EQ(subtitle.private_data()->data()[0], config);
+  EXPECT_EQ(subtitle.track_info()->description.language, "zh-Hant");
+  EXPECT_EQ(subtitle.track_info()->description.disposition, kTrackForced);
 }
 
 TEST_F(MediaFormatTest, BasicProperties) {

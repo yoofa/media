@@ -352,9 +352,9 @@ void ExtractMetaFromVideoStream(const AVStream* video_stream,
   color.set_matrix_from_uint8(parameters->color_space);
   color.set_range_from_uint8(parameters->color_range);
   meta->SetColorSpace(color);
-  const double fps = av_q2d(video_stream->avg_frame_rate);
-  if (fps > 0 && fps <= INT32_MAX) {
-    meta->SetFrameRate(static_cast<int32_t>(std::lround(fps)));
+  const AVRational fps = video_stream->avg_frame_rate;
+  if (fps.num > 0 && fps.den > 0) {
+    meta->SetFrameRate({fps.num, fps.den});
   }
 
   int32_t profile = video_stream->codecpar->profile;
@@ -403,7 +403,44 @@ std::shared_ptr<MediaMeta> ExtractMetaFromAVStream(const AVStream* stream) {
     return nullptr;
   }
 
+  auto& track = *meta->track_info();
+  if (stream->id > 0) {
+    track.description.id = static_cast<uint64_t>(stream->id);
+  }
+  if (const auto* language =
+          av_dict_get(stream->metadata, "language", nullptr, 0)) {
+    track.description.language = language->value;
+  }
+  if (const auto* title = av_dict_get(stream->metadata, "title", nullptr, 0)) {
+    track.description.title = title->value;
+  }
+  if (const auto* handler =
+          av_dict_get(stream->metadata, "handler_name", nullptr, 0)) {
+    track.description.handler_name = handler->value;
+  }
+  if (stream->disposition & AV_DISPOSITION_DEFAULT) {
+    track.description.disposition |= kTrackDefault;
+  }
+  if (stream->disposition & AV_DISPOSITION_FORCED) {
+    track.description.disposition |= kTrackForced;
+  }
+  if (stream->disposition & AV_DISPOSITION_COMMENT) {
+    track.description.disposition |= kTrackCommentary;
+  }
+  if (stream->disposition & AV_DISPOSITION_HEARING_IMPAIRED) {
+    track.description.disposition |= kTrackHearingImpaired;
+  }
+  if (stream->disposition & AV_DISPOSITION_VISUAL_IMPAIRED) {
+    track.description.disposition |= kTrackVisualImpaired;
+  }
+  if (meta->stream_type() == MediaType::AUDIO) {
+    track.audio().channel_count = stream->codecpar->ch_layout.nb_channels;
+  }
+
   // Set common properties
+  if (stream->time_base.num > 0 && stream->time_base.den > 0) {
+    meta->SetTimeBase({stream->time_base.num, stream->time_base.den});
+  }
   if (stream->duration > 0) {
     meta->SetDuration(base::TimeDelta::Micros(
         ConvertFromTimeBase(stream->time_base, stream->duration)));

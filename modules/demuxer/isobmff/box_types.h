@@ -130,7 +130,7 @@ inline bool IsContainerBox(uint32_t type) {
 }
 
 // Utility: convert FourCC to string for debugging
-inline void FourCCToString(uint32_t fourcc, char out[5]) {
+inline void FourCCToString(uint32_t fourcc, char* out) {
   out[0] = static_cast<char>((fourcc >> 24) & 0xff);
   out[1] = static_cast<char>((fourcc >> 16) & 0xff);
   out[2] = static_cast<char>((fourcc >> 8) & 0xff);

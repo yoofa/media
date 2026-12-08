@@ -109,17 +109,7 @@ const std::string& MediaMeta::full_name() const {
 
 MediaMeta& MediaMeta::SetCodec(CodecId codec) {
   if (format_type_ == FormatType::kTrack) {
-    auto* track = track_info();
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        track->video().codec_id = codec;
-        break;
-      case MediaType::AUDIO:
-        track->audio().codec_id = codec;
-        break;
-      default:
-        break;
-    }
+    track_info()->codec_id = codec;
   } else {
     auto* sample = sample_info();
     switch (stream_type_) {
@@ -138,25 +128,16 @@ MediaMeta& MediaMeta::SetCodec(CodecId codec) {
 
 CodecId MediaMeta::codec() const {
   if (format_type_ == FormatType::kTrack) {
-    const auto& track = std::get<MediaTrackInfo>(info_);
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return track.video().codec_id;
-      case MediaType::AUDIO:
-        return track.audio().codec_id;
-      default:
-        return CodecId::AVE_CODEC_ID_NONE;
-    }
-  } else {
-    const auto& sample = std::get<MediaSampleInfo>(info_);
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return sample.video().codec_id;
-      case MediaType::AUDIO:
-        return sample.audio().codec_id;
-      default:
-        return CodecId::AVE_CODEC_ID_NONE;
-    }
+    return std::get<MediaTrackInfo>(info_).codec_id;
+  }
+  const auto& sample = std::get<MediaSampleInfo>(info_);
+  switch (stream_type_) {
+    case MediaType::VIDEO:
+      return sample.video().codec_id;
+    case MediaType::AUDIO:
+      return sample.audio().codec_id;
+    default:
+      return CodecId::AVE_CODEC_ID_NONE;
   }
 }
 
@@ -166,17 +147,7 @@ MediaMeta& MediaMeta::SetBitrate(int64_t bps) {
     return *this;
   }
 
-  auto* track = track_info();
-  switch (stream_type_) {
-    case MediaType::VIDEO:
-      track->video().bitrate_bps = bps;
-      break;
-    case MediaType::AUDIO:
-      track->audio().bitrate_bps = bps;
-      break;
-    default:
-      break;
-  }
+  track_info()->bitrate_bps = bps;
   return *this;
 }
 
@@ -186,30 +157,12 @@ int64_t MediaMeta::bitrate() const {
     return -1;
   }
 
-  const auto& track = std::get<MediaTrackInfo>(info_);
-  switch (stream_type_) {
-    case MediaType::VIDEO:
-      return track.video().bitrate_bps;
-    case MediaType::AUDIO:
-      return track.audio().bitrate_bps;
-    default:
-      return -1;
-  }
+  return std::get<MediaTrackInfo>(info_).bitrate_bps;
 }
 
 MediaMeta& MediaMeta::SetDuration(base::TimeDelta duration) {
   if (format_type_ == FormatType::kTrack) {
-    auto* track = track_info();
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        track->video().duration = duration;
-        break;
-      case MediaType::AUDIO:
-        track->audio().duration = duration;
-        break;
-      default:
-        break;
-    }
+    track_info()->duration = duration;
   } else {
     auto* sample = sample_info();
     switch (stream_type_) {
@@ -228,25 +181,16 @@ MediaMeta& MediaMeta::SetDuration(base::TimeDelta duration) {
 
 base::TimeDelta MediaMeta::duration() const {
   if (format_type_ == FormatType::kTrack) {
-    const auto& track = std::get<MediaTrackInfo>(info_);
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return track.video().duration;
-      case MediaType::AUDIO:
-        return track.audio().duration;
-      default:
-        return base::TimeDelta::Zero();
-    }
-  } else {
-    const auto& sample = std::get<MediaSampleInfo>(info_);
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return sample.video().duration;
-      case MediaType::AUDIO:
-        return sample.audio().duration;
-      default:
-        return base::TimeDelta::Zero();
-    }
+    return std::get<MediaTrackInfo>(info_).duration;
+  }
+  const auto& sample = std::get<MediaSampleInfo>(info_);
+  switch (stream_type_) {
+    case MediaType::VIDEO:
+      return sample.video().duration;
+    case MediaType::AUDIO:
+      return sample.audio().duration;
+    default:
+      return base::TimeDelta::Zero();
   }
 }
 
@@ -258,16 +202,7 @@ MediaMeta& MediaMeta::SetPrivateData(uint32_t size, const void* data) {
   auto buffer =
       std::make_shared<base::Buffer>(static_cast<const uint8_t*>(data), size);
   if (format_type_ == FormatType::kTrack) {
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        track_info()->video().private_data = buffer;
-        break;
-      case MediaType::AUDIO:
-        track_info()->audio().private_data = buffer;
-        break;
-      default:
-        break;
-    }
+    track_info()->private_data = std::move(buffer);
   } else {
     switch (stream_type_) {
       case MediaType::VIDEO:
@@ -286,39 +221,23 @@ MediaMeta& MediaMeta::SetPrivateData(uint32_t size, const void* data) {
 
 std::shared_ptr<base::Buffer> MediaMeta::private_data() {
   if (format_type_ == FormatType::kTrack) {
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return track_info()->video().private_data;
-      case MediaType::AUDIO:
-        return track_info()->audio().private_data;
-      default:
-        break;
-    }
-  } else {
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        return sample_info()->video().private_data;
-      case MediaType::AUDIO:
-        return sample_info()->audio().private_data;
-      default:
-        break;
-    }
+    return track_info()->private_data;
   }
+  switch (stream_type_) {
+    case MediaType::VIDEO:
+      return sample_info()->video().private_data;
+    case MediaType::AUDIO:
+      return sample_info()->audio().private_data;
+    default:
+      break;
+  }
+
   return nullptr;
 }
 
 MediaMeta& MediaMeta::ClearPrivateData() {
   if (format_type_ == FormatType::kTrack) {
-    switch (stream_type_) {
-      case MediaType::VIDEO:
-        track_info()->video().private_data = nullptr;
-        break;
-      case MediaType::AUDIO:
-        track_info()->audio().private_data = nullptr;
-        break;
-      default:
-        break;
-    }
+    track_info()->private_data.reset();
   } else {
     switch (stream_type_) {
       case MediaType::VIDEO:
@@ -414,20 +333,32 @@ int32_t MediaMeta::stride() const {
 }
 
 MediaMeta& MediaMeta::SetFrameRate(int32_t fps) {
+  return SetFrameRate({fps, 1});
+}
+
+MediaMeta& MediaMeta::SetFrameRate(std::pair<int32_t, int32_t> rate) {
   if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "SetFrameRate failed, invalid format";
     return *this;
   }
-  track_info()->video().fps = fps;
+  track_info()->video().frame_rate =
+      rate.first > 0 && rate.second > 0 ? rate : std::make_pair(0, 1);
   return *this;
 }
 
-int32_t MediaMeta::fps() const {
+std::pair<int32_t, int32_t> MediaMeta::frame_rate() const {
   if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
-    AVE_LOG(LS_WARNING) << "fps failed, invalid format";
-    return -1;
+    return {0, 1};
   }
-  return std::get<MediaTrackInfo>(info_).video().fps;
+  return std::get<MediaTrackInfo>(info_).video().frame_rate;
+}
+
+int32_t MediaMeta::fps() const {
+  const auto [numerator, denominator] = frame_rate();
+  return numerator > 0 ? static_cast<int32_t>((static_cast<int64_t>(numerator) +
+                                               denominator / 2) /
+                                              denominator)
+                       : -1;
 }
 
 MediaMeta& MediaMeta::SetPixelFormat(PixelFormat pixel_format) {
@@ -566,7 +497,7 @@ FieldOrder MediaMeta::field_order() const {
   return std::get<MediaSampleInfo>(info_).video().field_order;
 }
 
-MediaMeta& MediaMeta::SetSampleAspectRatio(std::pair<int16_t, int16_t> sar) {
+MediaMeta& MediaMeta::SetSampleAspectRatio(std::pair<int32_t, int32_t> sar) {
   if (stream_type_ != MediaType::VIDEO) {
     AVE_LOG(LS_WARNING)
         << "SetSampleAspectRatio failed, stream type is not video";
@@ -581,21 +512,31 @@ MediaMeta& MediaMeta::SetSampleAspectRatio(std::pair<int16_t, int16_t> sar) {
   return *this;
 }
 
+std::pair<int32_t, int32_t> MediaMeta::sample_aspect_ratio() const {
+  if (stream_type_ != MediaType::VIDEO) {
+    return {1, 1};
+  }
+  if (format_type_ == FormatType::kTrack) {
+    return std::get<MediaTrackInfo>(info_).video().sample_aspect_ratio;
+  }
+  return std::get<MediaSampleInfo>(info_).video().sample_aspect_ratio;
+}
+
 MediaMeta& MediaMeta::SetTimeBase(std::pair<int32_t, int32_t> time_base) {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "SetTimeBase failed, invalid format";
     return *this;
   }
-  track_info()->video().time_base = time_base;
+  track_info()->time_base = time_base;
   return *this;
 }
 
 std::pair<int32_t, int32_t> MediaMeta::time_base() const {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "time_base failed, invalid format";
     return {1, 1};
   }
-  return std::get<MediaTrackInfo>(info_).video().time_base;
+  return std::get<MediaTrackInfo>(info_).time_base;
 }
 
 // Audio specific methods
@@ -720,37 +661,37 @@ int16_t MediaMeta::bits_per_sample() const {
 
 // 2.3 Video Track specific methods
 MediaMeta& MediaMeta::SetCodecProfile(int32_t profile) {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "SetCodecProfile failed, invalid format";
     return *this;
   }
-  track_info()->video().codec_profile = profile;
+  track_info()->codec_profile = profile;
   return *this;
 }
 
 int32_t MediaMeta::codec_profile() const {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "codec_profile failed, invalid format";
     return -1;
   }
-  return std::get<MediaTrackInfo>(info_).video().codec_profile;
+  return std::get<MediaTrackInfo>(info_).codec_profile;
 }
 
 MediaMeta& MediaMeta::SetCodecLevel(int32_t level) {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "SetCodecLevel failed, invalid format";
     return *this;
   }
-  track_info()->video().codec_level = level;
+  track_info()->codec_level = level;
   return *this;
 }
 
 int32_t MediaMeta::codec_level() const {
-  if (stream_type_ != MediaType::VIDEO || format_type_ != FormatType::kTrack) {
+  if (format_type_ != FormatType::kTrack) {
     AVE_LOG(LS_WARNING) << "codec_level failed, invalid format";
     return -1;
   }
-  return std::get<MediaTrackInfo>(info_).video().codec_level;
+  return std::get<MediaTrackInfo>(info_).codec_level;
 }
 
 // Sample specific methods

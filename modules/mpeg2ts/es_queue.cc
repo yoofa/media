@@ -797,7 +797,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitH264(bool force_flush) {
     }
     if (sar_width > 0 && sar_height > 0) {
       format_->SetSampleAspectRatio(
-          {static_cast<int16_t>(sar_width), static_cast<int16_t>(sar_height)});
+          {static_cast<int32_t>(sar_width), static_cast<int32_t>(sar_height)});
     }
     AVE_LOG(LS_VERBOSE) << "ESQueue H264 format ready: width="
                         << format_->width() << " height=" << format_->height()

@@ -412,6 +412,30 @@ status_t MkvDemuxer::Init() {
 
             auto meta =
                 MediaMeta::CreatePtr(media_type, MediaMeta::FormatType::kTrack);
+            auto& description = meta->track_info()->description;
+            description.id = track_num;
+            if (auto* flag = static_cast<libmatroska::KaxTrackFlagDefault*>(
+                    entry->FindFirstElt(
+                        EBML_INFO(libmatroska::KaxTrackFlagDefault)));
+                flag && flag->GetValue()) {
+              description.disposition |= media::kTrackDefault;
+            }
+            if (auto* flag = static_cast<libmatroska::KaxTrackFlagForced*>(
+                    entry->FindFirstElt(
+                        EBML_INFO(libmatroska::KaxTrackFlagForced)));
+                flag && flag->GetValue()) {
+              description.disposition |= media::kTrackForced;
+            }
+            if (auto* name =
+                    static_cast<libmatroska::KaxTrackName*>(entry->FindFirstElt(
+                        EBML_INFO(libmatroska::KaxTrackName)))) {
+              description.title = name->GetValueUTF8();
+            }
+            if (auto* language = static_cast<libmatroska::KaxTrackLanguage*>(
+                    entry->FindFirstElt(
+                        EBML_INFO(libmatroska::KaxTrackLanguage)))) {
+              description.language = language->GetValue();
+            }
             meta->SetStreamType(media_type);
             meta->SetCodec(codec_id);
 
@@ -642,6 +666,10 @@ status_t MkvDemuxer::Init() {
                 }
                 if (chan_el) {
                   const auto channels = chan_el->GetValue();
+                  if (channels <= INT32_MAX) {
+                    meta->track_info()->audio().channel_count =
+                        static_cast<int32_t>(channels);
+                  }
                   meta->SetChannelLayout(
                       media::GuessChannelLayout(static_cast<int>(channels)));
                 }

@@ -96,6 +96,8 @@ class MediaMeta {
 
   MediaMeta& SetFrameRate(int32_t fps);
   int32_t fps() const;
+  MediaMeta& SetFrameRate(std::pair<int32_t, int32_t> rate);
+  std::pair<int32_t, int32_t> frame_rate() const;
 
   MediaMeta& SetPixelFormat(PixelFormat pixel_format);
   PixelFormat pixel_format() const;
@@ -115,15 +117,12 @@ class MediaMeta {
   MediaMeta& SetFieldOrder(FieldOrder field_order);
   FieldOrder field_order() const;
 
-  MediaMeta& SetSampleAspectRatio(std::pair<int16_t, int16_t> sar);
-  std::pair<int16_t, int16_t> sample_aspect_ratio() const;
+  MediaMeta& SetSampleAspectRatio(std::pair<int32_t, int32_t> sar);
+  std::pair<int32_t, int32_t> sample_aspect_ratio() const;
 
   /****** 2. track info ******/
   /****** 2.1 all track same info ******/
 
-  /****** 2.2 audio track specific ******/
-
-  /****** 2.3 video track specific ******/
   MediaMeta& SetCodecProfile(int32_t profile);
   int32_t codec_profile() const;
 

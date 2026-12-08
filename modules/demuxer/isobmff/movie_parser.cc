@@ -10,6 +10,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 #include "base/logging.h"
@@ -59,11 +60,14 @@ class MovieParser {
 
   struct TrakParseContext {
     Track track;
+    media::TrackDescription description;
+    std::string extended_language;
     bool has_mdhd = false;
     bool has_hdlr = false;
     bool has_stbl = false;
   };
 
+  std::string ReadBoxText(off64_t offset, off64_t size);
   status_t ParseTrak(off64_t offset, off64_t size);
   status_t ParseMdiaBox(off64_t offset, off64_t size, TrakParseContext* ctx);
   status_t ParseMdhd(off64_t offset, off64_t size, Track* track);
@@ -142,6 +146,20 @@ status_t MovieParser::ParseMoov(off64_t offset,
   return OK;
 }
 
+std::string MovieParser::ReadBoxText(off64_t offset, off64_t size) {
+  if (size <= 0 || size > 4096) {
+    return {};
+  }
+  std::string text(static_cast<size_t>(size), '\0');
+  if (data_source_->ReadAt(offset, text.data(), text.size()) != size) {
+    return {};
+  }
+  if (const auto zero = text.find('\0'); zero != std::string::npos) {
+    text.resize(zero);
+  }
+  return text;
+}
+
 status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
   AVE_LOG(LS_VERBOSE) << "ParseTrak offset=" << offset << " size=" << size;
 
@@ -171,6 +189,21 @@ status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
                                    &ctx.track.id)) {
         return ERROR_MALFORMED;
       }
+    } else if (header.type == FOURCC_udta && header.size <= end - pos) {
+      const auto udta_end = header.offset + header.size;
+      for (auto child_pos = header.data_offset(); child_pos < udta_end;) {
+        BoxHeader child{};
+        if (ReadBoxHeader(data_source_, child_pos, &child) != OK ||
+            child.size <= 0 || child.size > udta_end - child_pos) {
+          break;
+        }
+        if (child.type == FourCC('n', 'a', 'm', 'e')) {
+          ctx.description.title =
+              ReadBoxText(child.data_offset(), child.data_size());
+          break;
+        }
+        child_pos += child.size;
+      }
     } else if (header.type == FOURCC_mdia) {
       err = ParseMdiaBox(header.data_offset(), header.data_size(), &ctx);
       if (err != OK) {
@@ -196,6 +229,31 @@ status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
     return OK;
   }
 
+  auto& description = ctx.track.meta->track_info()->description;
+  ctx.description.codec_tag = std::move(description.codec_tag);
+  if (ctx.track.id != 0) {
+    ctx.description.id = ctx.track.id;
+  }
+  if (!ctx.extended_language.empty()) {
+    ctx.description.language = std::move(ctx.extended_language);
+  }
+  description = std::move(ctx.description);
+  ctx.track.meta->SetDuration(base::TimeDelta::Micros(ctx.track.duration_us));
+  if (ctx.track.timescale <= INT32_MAX) {
+    ctx.track.meta->SetTimeBase({1, static_cast<int32_t>(ctx.track.timescale)});
+  }
+  if (ctx.track.media_type == media::MediaType::VIDEO &&
+      ctx.track.sample_table && ctx.track.duration_us > 0) {
+    const int64_t frames_per_million =
+        ctx.track.sample_table->CountSamples() * int64_t{1'000'000};
+    const int64_t divisor = std::gcd(frames_per_million, ctx.track.duration_us);
+    const int64_t numerator = frames_per_million / divisor;
+    const int64_t denominator = ctx.track.duration_us / divisor;
+    if (numerator <= INT32_MAX && denominator <= INT32_MAX) {
+      ctx.track.meta->SetFrameRate(
+          {static_cast<int32_t>(numerator), static_cast<int32_t>(denominator)});
+    }
+  }
   tracks_.push_back(std::move(ctx.track));
   AVE_LOG(LS_VERBOSE) << "Added track #" << tracks_.size() - 1 << " type="
                       << (tracks_.back().media_type == media::MediaType::VIDEO
@@ -228,6 +286,33 @@ status_t MovieParser::ParseMdiaBox(off64_t offset,
         err = ParseMdhd(header.data_offset(), header.data_size(), &ctx->track);
         if (err == OK) {
           ctx->has_mdhd = true;
+          uint8_t version = 0;
+          uint32_t flags = 0;
+          uint16_t packed = 0;
+          ReadFullBoxHeader(data_source_, header.data_offset(), &version,
+                            &flags);
+          const off64_t language_offset = version == 1 ? 32 : 20;
+          if (header.data_size() >= language_offset + 2 &&
+              data_source_->GetUInt16(header.data_offset() + language_offset,
+                                      &packed)) {
+            std::string language;
+            for (int shift : {10, 5, 0}) {
+              const auto code = (packed >> shift) & 31;
+              if (code >= 1 && code <= 26) {
+                language.push_back(static_cast<char>('a' + code - 1));
+              }
+            }
+            if (language.size() == 3) {
+              ctx->description.language = std::move(language);
+            }
+          }
+        }
+        break;
+
+      case FourCC('e', 'l', 'n', 'g'):
+        if (header.data_size() > 4) {
+          ctx->extended_language =
+              ReadBoxText(header.data_offset() + 4, header.data_size() - 4);
         }
         break;
 
@@ -235,6 +320,10 @@ status_t MovieParser::ParseMdiaBox(off64_t offset,
         err = ParseHdlr(header.data_offset(), header.data_size(), &ctx->track);
         if (err == OK) {
           ctx->has_hdlr = true;
+          if (header.data_size() > 24) {
+            ctx->description.handler_name =
+                ReadBoxText(header.data_offset() + 24, header.data_size() - 24);
+          }
         }
         break;
 
@@ -548,8 +637,9 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
     case FOURCC_dvh1:
     case FOURCC_dvav:
     case FOURCC_dva1:
-      return ParseVideoSampleEntry(entry_header.data_offset(),
-                                   entry_header.data_size(), entry_type, track);
+      err = ParseVideoSampleEntry(entry_header.data_offset(),
+                                  entry_header.data_size(), entry_type, track);
+      break;
 
     case FOURCC_mp4a:
     case FOURCC_Opus:
@@ -559,8 +649,9 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
     case FOURCC_alac:
     case FOURCC_samr:
     case FOURCC_sawb:
-      return ParseAudioSampleEntry(entry_header.data_offset(),
-                                   entry_header.data_size(), entry_type, track);
+      err = ParseAudioSampleEntry(entry_header.data_offset(),
+                                  entry_header.data_size(), entry_type, track);
+      break;
 
     default: {
       std::array<char, 5> fourcc = {0};
@@ -570,6 +661,12 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
       return ERROR_UNSUPPORTED;
     }
   }
+  if (err == OK && track->meta) {
+    std::array<char, 5> tag{};
+    FourCCToString(entry_type, tag.data());
+    track->meta->track_info()->description.codec_tag = tag.data();
+  }
+  return err;
 }
 
 // ========== Video Sample Entry ==========
@@ -661,7 +758,13 @@ status_t MovieParser::ParseVideoSampleEntry(off64_t offset,
       break;
     }
 
-    if (child.type == FOURCC_avcC) {
+    if (child.type == FourCC('b', 't', 'r', 't') && child.data_size() >= 12) {
+      uint32_t average_bitrate = 0;
+      if (data_source_->GetUInt32(child.data_offset() + 8, &average_bitrate) &&
+          average_bitrate > 0) {
+        track->meta->SetBitrate(average_bitrate);
+      }
+    } else if (child.type == FOURCC_avcC) {
       // Read entire avcC data as private data (AVCC format)
       off64_t avcc_size = child.data_size();
       if (avcc_size > 0 && avcc_size < 1024 * 1024) {
@@ -841,6 +944,7 @@ status_t MovieParser::ParseAudioSampleEntry(off64_t offset,
   }
 
   // Map channel count to ChannelLayout
+  track->meta->track_info()->audio().channel_count = channel_count;
   switch (channel_count) {
     case 1:
       track->meta->SetChannelLayout(media::CHANNEL_LAYOUT_MONO);
@@ -874,7 +978,13 @@ status_t MovieParser::ParseAudioSampleEntry(off64_t offset,
       break;
     }
 
-    if (child.type == FOURCC_esds) {
+    if (child.type == FourCC('b', 't', 'r', 't') && child.data_size() >= 12) {
+      uint32_t average_bitrate = 0;
+      if (data_source_->GetUInt32(child.data_offset() + 8, &average_bitrate) &&
+          average_bitrate > 0) {
+        track->meta->SetBitrate(average_bitrate);
+      }
+    } else if (child.type == FOURCC_esds) {
       off64_t esds_size = child.data_size();
       if (esds_size > 4 && esds_size < 1024 * 1024) {
         std::vector<uint8_t> esds_data(esds_size);
@@ -906,6 +1016,9 @@ status_t MovieParser::ParseAudioSampleEntry(off64_t offset,
               uint8_t ch_config = (asc[1] >> 3) & 0x0f;
               uint8_t asc_ch = ave::media::GetChannelCount(ch_config);
               if (asc_ch > 0 && asc_ch != channel_count) {
+                track->meta->track_info()->audio().channel_count = asc_ch;
+                track->meta->SetChannelLayout(
+                    media::GuessChannelLayout(asc_ch));
                 AVE_LOG(LS_VERBOSE)
                     << "AAC ASC channels=" << static_cast<int>(asc_ch);
               }
