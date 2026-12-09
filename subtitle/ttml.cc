@@ -273,9 +273,15 @@ struct Interval {
   int64_t end;
 };
 
+struct SampleWindow {
+  int64_t start;
+  int64_t end;
+  int64_t offset;
+};
+
 bool ReadCues(const xmlNode& element,
               Interval parent,
-              Interval sample,
+              SampleWindow sample,
               std::string_view region,
               const Regions& regions,
               const Timing& timing,
@@ -322,8 +328,9 @@ bool ReadCues(const xmlNode& element,
     bool space = false;
     std::string text;
     AppendText(element, text, space);
-    return timeline.Add(std::max(start, sample.start),
-                        std::min(finish, sample.end), text, layout);
+    return timeline.Add(std::max(start, sample.start) + sample.offset,
+                        std::min(finish, sample.end) + sample.offset, text,
+                        layout);
   }
 
   bool added = false;
@@ -340,7 +347,8 @@ bool ReadCues(const xmlNode& element,
 bool AddTtml(SubtitleTimeline& timeline,
              std::string_view input,
              int64_t sample_start,
-             int64_t sample_end) {
+             int64_t sample_end,
+             int64_t time_offset_us) {
   if (input.empty() || input.size() > 8 * 1024 * 1024 || sample_start < 0 ||
       sample_end <= sample_start || input.find('\0') != input.npos) {
     return false;
@@ -375,8 +383,17 @@ bool AddTtml(SubtitleTimeline& timeline,
       body = child;
     }
   }
-  return body && ReadCues(*body, {.start = 0, .end = sample_end},
-                          {.start = sample_start, .end = sample_end}, {},
-                          regions, *timing, timeline);
+  if (!body ||
+      (time_offset_us < 0 && sample_end > INT64_MAX + time_offset_us) ||
+      time_offset_us >= sample_end) {
+    return false;
+  }
+  const int64_t document_end = sample_end - time_offset_us;
+  const int64_t document_start =
+      std::max<int64_t>(0, sample_start - time_offset_us);
+  return ReadCues(
+      *body, {.start = 0, .end = document_end},
+      {.start = document_start, .end = document_end, .offset = time_offset_us},
+      {}, regions, *timing, timeline);
 }
 }  // namespace ave::media

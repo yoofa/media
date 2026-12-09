@@ -61,11 +61,22 @@ class SubtitleTimeline {
 
 std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input);
 std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input);
+// An HLS WebVTT header can map its local time to the MPEG 90 kHz clock.
+struct WebVttTimestampMap {
+  int64_t local_us;
+  int64_t transport_us;
+};
+std::optional<WebVttTimestampMap> ReadWebVttTimestampMap(
+    std::string_view input);
+bool AddWebVtt(SubtitleTimeline& timeline,
+               std::string_view input,
+               int64_t time_offset_us);
 // Parses timed paragraphs and clips them to the enclosing media sample.
 bool AddTtml(SubtitleTimeline& timeline,
              std::string_view input,
              int64_t sample_start = 0,
-             int64_t sample_end = INT64_MAX);
+             int64_t sample_end = INT64_MAX,
+             int64_t time_offset_us = 0);
 std::string Tx3gText(std::string_view sample);
 // The payload points into the input sample.
 struct WebVttCue {

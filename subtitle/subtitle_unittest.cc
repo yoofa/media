@@ -131,6 +131,35 @@ TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
   EXPECT_EQ(layout->vertical, SubtitleLayout::Anchor::kStart);
   EXPECT_TRUE(timeline->At(2000000).cues.empty());
 }
+TEST(SubtitleTimelineTest, MapsWebVttCueTimesAndDeduplicatesAcrossSegments) {
+  constexpr std::string_view kSegment =
+      "WEBVTT\r\nX-TIMESTAMP-MAP=LOCAL:00:00:02.000,MPEGTS:900000\r\n\r\n"
+      "00:01.000 --> 00:04.000\r\nSpanning caption\r\n";
+  const auto map = ReadWebVttTimestampMap(kSegment);
+  ASSERT_TRUE(map);
+  EXPECT_EQ(map->local_us, 2'000'000);
+  EXPECT_EQ(map->transport_us, 10'000'000);
+  constexpr int64_t kOffsetUs = 8'000'000;
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddWebVtt(timeline, kSegment, kOffsetUs));
+  AddWebVtt(timeline, kSegment, kOffsetUs);
+  EXPECT_TRUE(timeline.At(8'999'999).cues.empty());
+  EXPECT_EQ(timeline.At(9'000'000).cues.size(), 1U);
+  EXPECT_EQ(timeline.At(11'999'999).cues.size(), 1U);
+  EXPECT_TRUE(timeline.At(12'000'000).cues.empty());
+}
+
+TEST(SubtitleTimelineTest, TtmlOffsetsDocumentAndClipsToSample) {
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddTtml(
+      timeline,
+      R"xml(<tt><body><p begin="10s" end="12s">Shifted</p></body></tt>)xml",
+      2'000'000, 3'500'000, -8'000'000));
+  EXPECT_TRUE(timeline.At(1'999'999).cues.empty());
+  EXPECT_EQ(timeline.At(2'000'000).cues.size(), 1U);
+  EXPECT_TRUE(timeline.At(3'500'000).cues.empty());
+}
+
 TEST(SubtitleVobSubTest, DecodesInterlacedFieldsAndStopsOnSpuTime) {
   auto source = VobSub::Open(
       "size: 720x480\n"

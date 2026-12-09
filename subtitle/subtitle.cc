@@ -468,9 +468,63 @@ std::string WebVttPlainText(std::string_view payload) {
   return output;
 }
 
+std::optional<WebVttTimestampMap> ReadWebVttTimestampMap(
+    std::string_view input) {
+  ReadLine(input);
+  while (!input.empty()) {
+    auto line = ReadLine(input);
+    if (line.empty()) {
+      break;
+    }
+    constexpr std::string_view kMap = "X-TIMESTAMP-MAP=";
+    if (!line.starts_with(kMap)) {
+      continue;
+    }
+    line.remove_prefix(kMap.size());
+    std::optional<int64_t> local;
+    std::optional<uint64_t> ticks;
+    while (!line.empty()) {
+      const auto comma = line.find(',');
+      auto field = line.substr(0, comma);
+      line.remove_prefix(comma == line.npos ? line.size() : comma + 1);
+      const auto start = field.find_first_not_of(" \t");
+      if (start == field.npos) {
+        continue;
+      }
+      field.remove_prefix(start);
+      if (field.starts_with("LOCAL:")) {
+        local = WebVttTimestamp(field.substr(6));
+      } else if (field.starts_with("MPEGTS:")) {
+        field.remove_prefix(7);
+        uint64_t value = 0;
+        const auto* end = field.data() + field.size();
+        const auto parsed = std::from_chars(field.data(), end, value);
+        if (parsed.ec == std::errc{} && parsed.ptr == end &&
+            value < (1ULL << 33)) {
+          ticks = value;
+        }
+      }
+    }
+    if (local && ticks) {
+      return WebVttTimestampMap{
+          .local_us = *local,
+          .transport_us = static_cast<int64_t>(*ticks * 100 / 9)};
+    }
+    break;
+  }
+  return {};
+}
+
 std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
+  auto timeline = std::make_shared<SubtitleTimeline>();
+  return AddWebVtt(*timeline, input, 0) ? timeline : nullptr;
+}
+
+bool AddWebVtt(SubtitleTimeline& timeline,
+               std::string_view input,
+               int64_t time_offset_us) {
   if (input.size() > 8 * 1024 * 1024) {
-    return {};
+    return false;
   }
   if (input.starts_with("\xef\xbb\xbf")) {
     input.remove_prefix(3);
@@ -478,12 +532,11 @@ std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
   const auto header = ReadLine(input);
   if (header != "WEBVTT" && !header.starts_with("WEBVTT ") &&
       !header.starts_with("WEBVTT\t")) {
-    return {};
+    return false;
   }
   while (!input.empty() && !ReadLine(input).empty()) {
     // Skip header metadata before the first blank line.
   }
-  auto timeline = std::make_shared<SubtitleTimeline>();
   bool any = false;
   while (!input.empty()) {
     auto timing = ReadLine(input);
@@ -501,14 +554,14 @@ std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
     }
     const auto arrow = timing.find("-->");
     if (arrow == timing.npos) {
-      return {};
+      return false;
     }
     auto start = timing.substr(0, arrow);
     auto end = timing.substr(arrow + 3);
     const auto start_last = start.find_last_not_of(" \t");
     const auto end_first = end.find_first_not_of(" \t");
     if (start_last == start.npos || end_first == end.npos) {
-      return {};
+      return false;
     }
     start = start.substr(0, start_last + 1);
     end.remove_prefix(end_first);
@@ -529,12 +582,20 @@ std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
       }
       text.append(line);
     }
-    if (!start_us || !end_us ||
-        !timeline->Add(*start_us, *end_us, WebVttPlainText(text), layout)) {
-      return {};
+    if (!start_us || !end_us || *end_us <= *start_us ||
+        time_offset_us > INT64_MAX - *end_us) {
+      return false;
     }
-    any = true;
+    const auto start_media = std::max<int64_t>(0, *start_us + time_offset_us);
+    const auto end_media = *end_us + time_offset_us;
+    if (start_media < end_media) {
+      if (!timeline.Add(start_media, end_media, WebVttPlainText(text),
+                        layout)) {
+        return false;
+      }
+      any = true;
+    }
   }
-  return any ? timeline : nullptr;
+  return any;
 }
 }  // namespace ave::media

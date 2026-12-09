@@ -115,6 +115,9 @@ struct OtherSampleInfo {
   base::Timestamp pts = base::Timestamp::MinusInfinity();
   base::Timestamp dts = base::Timestamp::MinusInfinity();
   base::TimeDelta duration = base::TimeDelta::MinusInfinity();
+  // Present for subtitle documents with their own cue timestamps.
+  // Converts document time to the player's media timeline.
+  std::optional<int64_t> subtitle_time_offset_us;
 };
 
 struct MediaSampleInfo {
@@ -137,6 +140,11 @@ struct MediaSampleInfo {
   }
   const VideoSampleInfo& video() const {
     return std::get<VideoSampleInfo>(sample_info);
+  }
+
+  OtherSampleInfo& other() { return std::get<OtherSampleInfo>(sample_info); }
+  const OtherSampleInfo& other() const {
+    return std::get<OtherSampleInfo>(sample_info);
   }
 
   MediaType sample_type = MediaType::UNKNOWN;
