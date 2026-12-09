@@ -421,6 +421,16 @@ status_t FFmpegDemuxer::ReadAnAvPacket(size_t index) {
     if (pkt.stream_index >= 0 &&
         std::cmp_less(pkt.stream_index, tracks_.size())) {
       auto& track = tracks_[pkt.stream_index];
+      if (!track.meta || (track.meta->stream_type() == MediaType::SUBTITLE &&
+                          (!pkt.data || pkt.size <= 0 || pkt.size > 65536 ||
+                           pkt.duration <= 0 || pkt.pts == AV_NOPTS_VALUE))) {
+        av_packet_unref(&pkt);
+        continue;
+      }
+      if (track.meta->stream_type() == MediaType::SUBTITLE &&
+          track.PacketSize() >= 256) {
+        track.packets.pop_front();
+      }
       // Apply bitstream filter (e.g. AVCC→Annex-B for H.264/HEVC)
       if (track.bsf_ctx) {
         av_bsf_send_packet(track.bsf_ctx, &pkt);
@@ -515,6 +525,10 @@ status_t FFmpegDemuxer::ReadAvFrame(std::shared_ptr<MediaFrame>& packet,
   }
 
   while (tracks_[index].PacketSize() == 0) {
+    if (options && options->GetNonBlocking() && tracks_[index].meta &&
+        tracks_[index].meta->stream_type() == MediaType::SUBTITLE) {
+      return WOULD_BLOCK;
+    }
     auto st = ReadAnAvPacket(index);
     if (st != ave::OK) {
       return st;

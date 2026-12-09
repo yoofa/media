@@ -109,7 +109,12 @@ struct VideoSampleInfo {
   std::shared_ptr<base::Buffer> private_data;
 };
 
-struct OtherSampleInfo {};
+struct OtherSampleInfo {
+  CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
+  base::Timestamp pts = base::Timestamp::MinusInfinity();
+  base::Timestamp dts = base::Timestamp::MinusInfinity();
+  base::TimeDelta duration = base::TimeDelta::MinusInfinity();
+};
 
 struct MediaSampleInfo {
   explicit MediaSampleInfo(MediaType type) : sample_type(type) {

@@ -20,6 +20,7 @@ ave_executable("media_unittests") {
     "audio/test:unittest_sources",
     "codec/test:codec_unittest_sources",
     "foundation:unittest_sources",
+    "subtitle:subtitle_tests",
     "//test:test_main",
     "//test:test_support",
   ]

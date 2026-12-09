@@ -26,6 +26,40 @@
 
 namespace {
 
+struct SubtitleFormat {
+  std::string_view matroska_id;
+  ave::media::CodecId codec;
+  const char* mime;
+};
+
+using ave::media::CodecId;
+constexpr std::array kSubtitleFormats{
+    SubtitleFormat{.matroska_id = "S_TEXT/UTF8",
+                   .codec = CodecId::AVE_CODEC_ID_SUBRIP,
+                   .mime = "application/x-subrip"},
+    SubtitleFormat{.matroska_id = "S_TEXT/ASS",
+                   .codec = CodecId::AVE_CODEC_ID_ASS,
+                   .mime = "text/x-ssa"},
+    SubtitleFormat{.matroska_id = "S_TEXT/SSA",
+                   .codec = CodecId::AVE_CODEC_ID_SSA,
+                   .mime = "text/x-ssa"},
+    SubtitleFormat{.matroska_id = "S_TEXT/WEBVTT",
+                   .codec = CodecId::AVE_CODEC_ID_WEBVTT,
+                   .mime = "text/vtt"},
+    SubtitleFormat{.matroska_id = "D_WEBVTT/SUBTITLES",
+                   .codec = CodecId::AVE_CODEC_ID_WEBVTT,
+                   .mime = "text/vtt"},
+    SubtitleFormat{.matroska_id = "D_WEBVTT/CAPTIONS",
+                   .codec = CodecId::AVE_CODEC_ID_WEBVTT,
+                   .mime = "text/vtt"},
+    SubtitleFormat{.matroska_id = "S_HDMV/PGS",
+                   .codec = CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE,
+                   .mime = "application/pgs"},
+    SubtitleFormat{.matroska_id = "S_VOBSUB",
+                   .codec = CodecId::AVE_CODEC_ID_DVD_SUBTITLE,
+                   .mime = "application/vobsub"},
+};
+
 std::span<const uint8_t> FindDolbyVisionConfig(const uint8_t* data,
                                                size_t size) {
   // A Dolby Vision configuration box follows the base-layer private data.
@@ -371,6 +405,8 @@ status_t MkvDemuxer::Init() {
               media_type = MediaType::VIDEO;
             } else if (track_type == 2) {
               media_type = MediaType::AUDIO;
+            } else if (track_type == 17) {
+              media_type = MediaType::SUBTITLE;
             } else {
               continue;
             }
@@ -378,7 +414,15 @@ status_t MkvDemuxer::Init() {
             // Map Codec
             media::CodecId codec_id = media::CodecId::AVE_CODEC_ID_NONE;
             std::string mime;
-            if (codec_str == "V_MPEG4/ISO/AVC") {
+            if (media_type == MediaType::SUBTITLE) {
+              const auto format = std::ranges::find(
+                  kSubtitleFormats, codec_str, &SubtitleFormat::matroska_id);
+              if (format == kSubtitleFormats.end()) {
+                continue;
+              }
+              codec_id = format->codec;
+              mime = format->mime;
+            } else if (codec_str == "V_MPEG4/ISO/AVC") {
               codec_id = media::CodecId::AVE_CODEC_ID_H264;
               mime = media::MEDIA_MIMETYPE_VIDEO_AVC;
             } else if (codec_str == "V_MPEGH/ISO/HEVC") {
@@ -800,6 +844,7 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
 
       LoadSeekCues();
       uint64_t target_file_pos = first_cluster_offset_;
+      int64_t landing_us = 0;
       if (!cues_.empty()) {
         const auto target_us = static_cast<uint64_t>(seek_time_us);
         const auto after =
@@ -814,8 +859,10 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
           --cue;
         }
         target_file_pos = cue->file_pos;
+        landing_us = static_cast<int64_t>(cue->time_us);
       }
 
+      RestoreIndexedSubtitles(target_file_pos, landing_us);
       stream_->I_O().setFilePointer(static_cast<int64_t>(target_file_pos));
       if (current_element_) {
         delete current_element_;
@@ -827,6 +874,10 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
   }
 
   while (track.packet_queue.empty()) {
+    if (options && options->GetNonBlocking() &&
+        track.type == MediaType::SUBTITLE) {
+      return WOULD_BLOCK;
+    }
     status_t err = ReadNextBlock();
     if (err != OK) {
       return err;
@@ -955,6 +1006,16 @@ void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
       continue;
     }
 
+    if (track->type == MediaType::SUBTITLE &&
+        (size > 65536 ||
+         (track->meta->codec() == CodecId::AVE_CODEC_ID_SUBRIP &&
+          frame_duration_ns == 0))) {
+      continue;
+    }
+    if (track->type == MediaType::SUBTITLE &&
+        track->packet_queue.size() >= 256) {
+      track->packet_queue.pop_front();
+    }
     std::shared_ptr<MediaFrame> frame =
         MediaFrame::CreateShared(size, track->type);
     if (!frame) {
@@ -1007,29 +1068,126 @@ void MkvDemuxer::LoadSeekCues() {
 
 void MkvDemuxer::ParseCues(KaxCues* cues) {
   cues_.clear();
-  const std::vector<EbmlElement*>& cue_points = cues->GetElementList();
-  for (EbmlElement* el : cue_points) {
-    if (EbmlId(*el) == EBML_ID(KaxCuePoint)) {
-      auto* pt = static_cast<KaxCuePoint*>(el);
-      auto* cue_time_el =
-          static_cast<KaxCueTime*>(pt->FindFirstElt(EBML_INFO(KaxCueTime)));
-      auto* track_pos_el = static_cast<KaxCueTrackPositions*>(
-          pt->FindFirstElt(EBML_INFO(KaxCueTrackPositions)));
-      if (cue_time_el && track_pos_el) {
-        auto* cluster_pos_el = static_cast<KaxCueClusterPosition*>(
-            track_pos_el->FindFirstElt(EBML_INFO(KaxCueClusterPosition)));
-        if (cluster_pos_el) {
-          uint64_t raw_time = cue_time_el->GetValue();
-          uint64_t cue_time_us = (raw_time * timecode_scale_) / 1000;
-          uint64_t rel_pos = cluster_pos_el->GetValue();
-          uint64_t file_pos = segment_->GetGlobalPosition(rel_pos);
-          cues_.push_back({.time_us = cue_time_us, .file_pos = file_pos});
+  subtitle_index_.clear();
+  for (auto* element : cues->GetElementList()) {
+    if (EbmlId(*element) != EBML_ID(KaxCuePoint)) {
+      continue;
+    }
+    auto* point = static_cast<KaxCuePoint*>(element);
+    auto* time =
+        static_cast<KaxCueTime*>(point->FindFirstElt(EBML_INFO(KaxCueTime)));
+    if (!time || !timecode_scale_ ||
+        time->GetValue() > INT64_MAX / timecode_scale_) {
+      continue;
+    }
+    auto start = time->GetValue() * timecode_scale_ / 1000;
+    bool added = false;
+    for (auto* child : point->GetElementList()) {
+      if (EbmlId(*child) != EBML_ID(KaxCueTrackPositions)) {
+        continue;
+      }
+      auto* pos = static_cast<KaxCueTrackPositions*>(child);
+      auto* cluster = static_cast<KaxCueClusterPosition*>(
+          pos->FindFirstElt(EBML_INFO(KaxCueClusterPosition)));
+      auto* number = static_cast<libmatroska::KaxCueTrack*>(
+          pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueTrack)));
+      if (!cluster || !number || number->GetValue() > UINT32_MAX) {
+        continue;
+      }
+      auto offset = segment_->GetGlobalPosition(cluster->GetValue());
+      auto* track =
+          FindTrackByNumber(static_cast<uint32_t>(number->GetValue()));
+      if (track && track->type == MediaType::SUBTITLE) {
+        // Only SubRip currently uses interval-based recovery after seeking.
+        if (track->meta->codec() != CodecId::AVE_CODEC_ID_SUBRIP) {
+          continue;
         }
+        auto* duration = static_cast<libmatroska::KaxCueDuration*>(
+            pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueDuration)));
+        auto* relative = static_cast<libmatroska::KaxCueRelativePosition*>(
+            pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueRelativePosition)));
+        if (duration && relative &&
+            duration->GetValue() <= INT64_MAX / timecode_scale_ &&
+            subtitle_index_.size() < 100000) {
+          subtitle_index_.push_back(
+              {.start_us = static_cast<int64_t>(start),
+               .end_us = static_cast<int64_t>(
+                   start + duration->GetValue() * timecode_scale_ / 1000),
+               .cluster = offset,
+               .relative = relative->GetValue(),
+               .track = track->track_num});
+        }
+      } else if (!added) {
+        cues_.push_back({.time_us = start, .file_pos = offset});
+        added = true;
       }
     }
   }
-
   std::ranges::sort(cues_, {}, &MkvCue::time_us);
+}
+
+void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
+                                         int64_t position_us) {
+  // Called only during the main media seek, before installing its new cursor.
+  if (subtitle_index_.empty()) {
+    return;
+  }
+  auto& io = stream_->I_O();
+  for (const auto& entry : subtitle_index_) {
+    if (entry.cluster >= cluster || position_us < entry.start_us ||
+        position_us >= entry.end_us) {
+      continue;
+    }
+    try {
+      auto* track = FindTrackByNumber(entry.track);
+      if (!track || entry.cluster > INT64_MAX) {
+        continue;
+      }
+      io.setFilePointer(static_cast<int64_t>(entry.cluster));
+
+      std::unique_ptr<EbmlElement> header(
+          stream_->FindNextID(EBML_INFO(KaxCluster), UINT64_MAX));
+      if (!header || EbmlId(*header) != EBML_ID(KaxCluster) ||
+          header->GetElementPosition() != entry.cluster ||
+          header->GetDataStart() > INT64_MAX ||
+          entry.relative > INT64_MAX - header->GetDataStart()) {
+        continue;
+      }
+      auto offset = header->GetDataStart() + entry.relative;
+      io.setFilePointer(static_cast<int64_t>(offset));
+      std::unique_ptr<EbmlElement> child(
+          stream_->FindNextID(EBML_INFO(KaxBlockGroup), 128 * 1024));
+      if (!child || child->GetElementPosition() != offset ||
+          EbmlId(*child) != EBML_ID(KaxBlockGroup) ||
+          child->GetSize() > 128 * 1024) {
+        continue;
+      }
+      auto& group = static_cast<KaxBlockGroup&>(*child);
+      group.ReadData(io, SCOPE_ALL_DATA);
+      auto* block =
+          static_cast<KaxBlock*>(group.FindFirstElt(EBML_INFO(KaxBlock)));
+      if (!block || block->TrackNum() != entry.track ||
+          block->NumberFrames() != 1) {
+        continue;
+      }
+      auto& buf = block->GetBuffer(0);
+      if (buf.Size() > 0 && buf.Size() <= 65536 && buf.Buffer()) {
+        auto frame = MediaFrame::CreateSharedAsCopy(buf.Buffer(), buf.Size(),
+                                                    MediaType::SUBTITLE);
+        frame->meta()
+            ->SetPts(base::Timestamp::Micros(entry.start_us))
+            .SetDts(base::Timestamp::Micros(entry.start_us))
+            .SetDuration(base::TimeDelta::Micros(entry.end_us - entry.start_us))
+            .SetCodec(track->meta->codec());
+        if (track->packet_queue.size() >= 256) {
+          track->packet_queue.pop_front();
+        }
+        track->packet_queue.push_back(std::move(frame));
+      }
+    } catch (...) {
+      AVE_LOG(LS_VERBOSE) << "Invalid Matroska subtitle seek index";
+    }
+  }
 }
 
 MkvDemuxer::MkvTrack* MkvDemuxer::FindTrackByNumber(uint32_t track_num) {

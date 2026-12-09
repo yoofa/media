@@ -399,6 +399,11 @@ std::shared_ptr<MediaMeta> ExtractMetaFromAVStream(const AVStream* stream) {
     meta = MediaMeta::CreatePtr(ave::media::MediaType::VIDEO,
                                 MediaMeta::FormatType::kTrack);
     ExtractMetaFromVideoStream(stream, meta);
+  } else if (stream->codecpar->codec_id == AV_CODEC_ID_SUBRIP) {
+    meta = MediaMeta::CreatePtr(MediaType::SUBTITLE,
+                                MediaMeta::FormatType::kTrack);
+    meta->SetMime("application/x-subrip")
+        .SetCodec(CodecId::AVE_CODEC_ID_SUBRIP);
   } else {
     return nullptr;
   }

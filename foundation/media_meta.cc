@@ -119,6 +119,10 @@ MediaMeta& MediaMeta::SetCodec(CodecId codec) {
       case MediaType::AUDIO:
         sample->audio().codec_id = codec;
         break;
+      case MediaType::SUBTITLE:
+      case MediaType::TIMED_TEXT:
+        std::get<OtherSampleInfo>(sample->sample_info).codec_id = codec;
+        break;
       default:
         break;
     }
@@ -136,6 +140,9 @@ CodecId MediaMeta::codec() const {
       return sample.video().codec_id;
     case MediaType::AUDIO:
       return sample.audio().codec_id;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      return std::get<OtherSampleInfo>(sample.sample_info).codec_id;
     default:
       return CodecId::AVE_CODEC_ID_NONE;
   }
@@ -172,6 +179,10 @@ MediaMeta& MediaMeta::SetDuration(base::TimeDelta duration) {
       case MediaType::AUDIO:
         sample->audio().duration = duration;
         break;
+      case MediaType::SUBTITLE:
+      case MediaType::TIMED_TEXT:
+        std::get<OtherSampleInfo>(sample->sample_info).duration = duration;
+        break;
       default:
         break;
     }
@@ -189,6 +200,9 @@ base::TimeDelta MediaMeta::duration() const {
       return sample.video().duration;
     case MediaType::AUDIO:
       return sample.audio().duration;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      return std::get<OtherSampleInfo>(sample.sample_info).duration;
     default:
       return base::TimeDelta::Zero();
   }
@@ -709,6 +723,10 @@ MediaMeta& MediaMeta::SetPts(base::Timestamp pts) {
     case MediaType::AUDIO:
       sample->audio().pts = pts;
       break;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      std::get<OtherSampleInfo>(sample->sample_info).pts = pts;
+      break;
     default:
       break;
   }
@@ -727,6 +745,9 @@ base::Timestamp MediaMeta::pts() const {
       return sample.video().pts;
     case MediaType::AUDIO:
       return sample.audio().pts;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      return std::get<OtherSampleInfo>(sample.sample_info).pts;
     default:
       return base::Timestamp::Zero();
   }
@@ -746,6 +767,10 @@ MediaMeta& MediaMeta::SetDts(base::Timestamp dts) {
     case MediaType::AUDIO:
       sample->audio().dts = dts;
       break;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      std::get<OtherSampleInfo>(sample->sample_info).dts = dts;
+      break;
     default:
       break;
   }
@@ -764,6 +789,9 @@ base::Timestamp MediaMeta::dts() const {
       return sample.video().dts;
     case MediaType::AUDIO:
       return sample.audio().dts;
+    case MediaType::SUBTITLE:
+    case MediaType::TIMED_TEXT:
+      return std::get<OtherSampleInfo>(sample.sample_info).dts;
     default:
       return base::Timestamp::Zero();
   }

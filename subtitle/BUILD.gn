@@ -1,0 +1,30 @@
+import("//base/build/ave.gni")
+
+ave_library("subtitle") {
+  sources = [
+    "subtitle.cc",
+    "subtitle.h",
+  ]
+  if (enable_ffmpeg) {
+    sources += [
+      "pgs.cc",
+      "pgs.h",
+    ]
+    deps = [
+      "//base:byte_utils",
+      "//third_party/ffmpeg",
+    ]
+  }
+}
+
+ave_source_set("subtitle_tests") {
+  testonly = true
+  sources = [ "subtitle_unittest.cc" ]
+  deps = [
+    ":subtitle",
+    "//test:test_support",
+  ]
+  if (enable_ffmpeg) {
+    defines = [ "AVE_SUBTITLE_PGS" ]
+  }
+}

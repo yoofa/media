@@ -1,0 +1,87 @@
+#include "subtitle.h"
+#include "test/gtest.h"
+#if defined(AVE_SUBTITLE_PGS)
+#include "pgs.h"
+#endif
+namespace ave::media {
+namespace {
+TEST(SubtitleTimelineTest, ResolveOverlapsAndSeekAcrossStart) {
+  auto track = ParseSubRip(
+      "\xef\xbb\xbf"
+      "1\r\n00:00:01,000 --> "
+      "00:00:04,000\r\nA\r\nline\r\n\r\n2\r\n00:00:03,000 --> "
+      "00:00:06,000\r\nB\r\n");
+  ASSERT_TRUE(track);
+  EXPECT_EQ(track->At(0).next_us, 1000000);
+  EXPECT_EQ(track->At(1000000).cues.size(), 1U);
+  auto overlap = track->At(3500000);
+  ASSERT_EQ(overlap.cues.size(), 2U);
+  EXPECT_EQ(std::get<std::string>(overlap.cues[0]->content), "A\nline");
+  EXPECT_EQ(overlap.next_us, 4000000);
+  EXPECT_EQ(track->At(4000000).cues.size(), 1U);
+  EXPECT_TRUE(track->At(6000000).cues.empty());
+  EXPECT_EQ(track->At(3100000).cues, overlap.cues);
+}
+TEST(SubtitleTimelineTest, RejectsMalformedInput) {
+  EXPECT_FALSE(ParseSubRip("1\n00:65:30,100 --> 00:66:00,000\nbad\n"));
+  EXPECT_FALSE(ParseSubRip("00:00:00,000 --> 00:00:00,001\n\xff"));
+  EXPECT_FALSE(ParseSubRip("00:00:02,000 --> 00:00:01,000\na"));
+}
+TEST(SubtitleTimelineTest, ReplacementsClearAndRestoreOnRewind) {
+  SubtitleTimeline timeline;
+  auto cue =
+      std::make_shared<SubtitleCue>(SubtitleCue{.content = "A", .layout = {}});
+  timeline.Replace(10, {cue});
+  timeline.Replace(20, {});
+  EXPECT_TRUE(timeline.At(21).cues.empty());
+  EXPECT_EQ(timeline.At(15).cues, SubtitleCues{cue});
+}
+#if defined(AVE_SUBTITLE_PGS)
+TEST(SubtitlePgsTest, RestoresMultiObjectEpochAndExplicitClear) {
+  std::string sup;
+  auto segment = [&](int seconds, uint8_t type,
+                     std::initializer_list<uint8_t> data) {
+    sup += "PG";
+    uint32_t pts = seconds * 90000;
+    for (int shift : {24, 16, 8, 0}) {
+      sup.push_back(static_cast<char>(pts >> shift));
+    }
+    sup.append(4, '\0');
+    sup.push_back(static_cast<char>(type));
+    sup.push_back(0);
+    sup.push_back(static_cast<char>(data.size()));
+    for (auto v : data) {
+      sup.push_back(static_cast<char>(v));
+    }
+  };
+  // One two-pixel object referenced twice, at (4,5) and (12,8).
+  segment(1, 0x16, {0, 32, 0, 16, 0, 0, 1, 0x80, 0, 0, 2,  0, 1, 0,
+                    0, 0,  4, 0,  5, 0, 1, 0,    0, 0, 12, 0, 8});
+  segment(1, 0x14, {0, 0, 1, 235, 128, 128, 128});
+  segment(1, 0x15, {0, 1, 0, 0xc0, 0, 0, 8, 0, 2, 0, 1, 1, 1, 0, 0});
+  segment(1, 0x80, {});
+  segment(3, 0x16, {0, 32, 0, 16, 0, 0, 2, 0, 0, 0, 0});
+  segment(3, 0x80, {});
+  auto track = PgsSource::Open(sup);
+  ASSERT_TRUE(track);
+  EXPECT_EQ(track->DisplayAt(999999), -1);
+  auto clear = track->Decode(track->DisplayAt(3100000));
+  ASSERT_TRUE(clear);
+  EXPECT_TRUE(clear->empty());
+  auto visible = track->Decode(track->DisplayAt(2000000));
+  ASSERT_TRUE(visible);
+  ASSERT_EQ(visible->size(), 2U);
+  EXPECT_EQ(track->Next(0), 3000000);
+  EXPECT_FLOAT_EQ((*visible)[0]->layout->x, 4.F / 32);
+  EXPECT_FLOAT_EQ((*visible)[1]->layout->y, 8.F / 16);
+  const auto& image = std::get<SubtitleBitmap>((*visible)[0]->content);
+  EXPECT_EQ(image.width, 2);
+  ASSERT_EQ(image.pixels.size(), 8U);
+  EXPECT_EQ(image.pixels[3], 128);
+  EXPECT_GT(image.pixels[0], 240);
+  sup.pop_back();
+  EXPECT_FALSE(PgsSource::Open(sup));
+}
+#endif
+}  // namespace
+}  // namespace ave::media
