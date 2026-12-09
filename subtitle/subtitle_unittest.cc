@@ -108,5 +108,35 @@ TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
             "Hi & <bye>\nnext line");
   EXPECT_TRUE(timeline->At(2000000).cues.empty());
 }
+TEST(SubtitleSampleTest, Tx3gUsesDeclaredTextLength) {
+  using namespace std::string_view_literals;
+  EXPECT_EQ(Tx3gText("\0\3"
+                     "abcstyling"sv),
+            "abc");
+  EXPECT_TRUE(Tx3gText("\0\4"
+                       "abc"sv)
+                  .empty());
+  EXPECT_TRUE(Tx3gText("\0\0"sv).empty());
+}
+
+TEST(SubtitleSampleTest, BoxedWebVttExtractsEveryCueAndIgnoresEmptySamples) {
+  const auto box = [](std::string_view type, std::string_view payload) {
+    std::string result(4, '\0');
+    result[3] = static_cast<char>(8 + payload.size());
+    result.append(type);
+    result.append(payload);
+    return result;
+  };
+  const auto sample = box("vttc", box("iden", "a") + box("payl", "first")) +
+                      box("vttc", box("payl", "second"));
+  const auto cues = Mp4WebVttPayloads(sample);
+  ASSERT_EQ(cues.size(), 2U);
+  EXPECT_EQ(cues[0], "first");
+  EXPECT_EQ(cues[1], "second");
+  EXPECT_TRUE(Mp4WebVttPayloads(box("vtte", "")).empty());
+  EXPECT_TRUE(
+      Mp4WebVttPayloads(std::string_view(sample).substr(0, sample.size() - 1))
+          .empty());
+}
 }  // namespace
 }  // namespace ave::media

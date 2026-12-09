@@ -460,6 +460,7 @@ status_t MovieParser::ParseHdlr(off64_t offset, off64_t size, Track* track) {
       track->media_type = media::MediaType::AUDIO;
       break;
     case FOURCC_subt:
+    case FOURCC_sbtl:
     case FOURCC_text:
       track->media_type = media::MediaType::SUBTITLE;
       break;
@@ -625,6 +626,18 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
   uint32_t entry_type = entry_header.type;
 
   switch (entry_type) {
+    case FOURCC_tx3g:
+    case FOURCC_wvtt:
+      track->media_type = media::MediaType::SUBTITLE;
+      track->meta = MediaMeta::CreatePtr(track->media_type,
+                                         MediaMeta::FormatType::kTrack);
+      if (entry_type == FOURCC_tx3g) {
+        track->meta->SetMime("application/x-quicktime-tx3g")
+            .SetCodec(CodecId::AVE_CODEC_ID_MOV_TEXT);
+      } else {
+        track->meta->SetMime("text/vtt").SetCodec(CodecId::AVE_CODEC_ID_WEBVTT);
+      }
+      break;
     case FOURCC_avc1:
     case FOURCC_avc3:
     case FOURCC_hvc1:
@@ -1124,11 +1137,14 @@ status_t ReadIndexedSample(DataSourceBase* source,
   if (!frame) {
     return NO_MEMORY;
   }
-  if (!std::cmp_equal(source->ReadAt(sample.offset, frame->data(), sample.size),
+  if (sample.size != 0 &&
+      !std::cmp_equal(source->ReadAt(sample.offset, frame->data(), sample.size),
                       sample.size)) {
     return ERROR_IO;
   }
-  frame->setRange(0, sample.size);
+  if (sample.size != 0) {
+    frame->setRange(0, sample.size);
+  }
   frame->meta()->SetPts(base::Timestamp::Micros(sample.pts_us));
   frame->meta()->SetDts(base::Timestamp::Micros(sample.dts_us));
   frame->meta()->SetDuration(base::TimeDelta::Micros(sample.duration_us));

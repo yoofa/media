@@ -376,6 +376,9 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
     info = track.fragment_samples[fragment_sample];
   }
 
+  if (track.movie.media_type == MediaType::SUBTITLE && info.size > 65536) {
+    return ERROR_MALFORMED;
+  }
   const status_t err = isobmff::ReadIndexedSample(data_source_.get(), info,
                                                   *track.movie.meta, frame);
   if (err != OK) {

@@ -57,6 +57,8 @@ class SubtitleTimeline {
 
 std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input);
 std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input);
+std::string_view Tx3gText(std::string_view sample);
+std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample);
 std::string WebVttPlainText(std::string_view payload);
 }  // namespace ave::media
 #endif

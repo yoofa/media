@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 
+#include "base/byte_utils.h"
+
 namespace ave::media {
 namespace {
 bool ValidText(std::string_view text) {
@@ -210,6 +212,69 @@ std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
   }
   return any ? timeline : nullptr;
 }
+std::string_view Tx3gText(std::string_view sample) {
+  if (sample.size() < 2) {
+    return {};
+  }
+  const auto length =
+      base::U16_AT(reinterpret_cast<const uint8_t*>(sample.data()));
+  sample.remove_prefix(2);
+  if (length > sample.size()) {
+    return {};
+  }
+  sample = sample.substr(0, length);
+  if (sample.starts_with("\xef\xbb\xbf")) {
+    sample.remove_prefix(3);
+  }
+  return sample;
+}
+
+std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample) {
+  const auto take_box = [](std::string_view& bytes, std::string_view& type,
+                           std::string_view& payload) {
+    if (bytes.size() < 8) {
+      return false;
+    }
+    const auto* data = reinterpret_cast<const uint8_t*>(bytes.data());
+    size_t header = 8;
+    uint64_t size = base::U32_AT(data);
+    if (size == 1 && bytes.size() >= 16) {
+      header = 16;
+      size = base::U64_AT(data + 8);
+    } else if (size == 0) {
+      size = bytes.size();
+    }
+    if (size < header || size > bytes.size()) {
+      return false;
+    }
+    type = bytes.substr(4, 4);
+    payload = bytes.substr(header, static_cast<size_t>(size) - header);
+    bytes.remove_prefix(static_cast<size_t>(size));
+    return true;
+  };
+
+  std::vector<std::string_view> cues;
+  while (!sample.empty()) {
+    std::string_view type, cue;
+    if (!take_box(sample, type, cue)) {
+      return {};
+    }
+    if (type != "vttc") {
+      continue;
+    }
+    while (!cue.empty()) {
+      std::string_view child_type, payload;
+      if (!take_box(cue, child_type, payload)) {
+        return {};
+      }
+      if (child_type == "payl" && !payload.empty()) {
+        cues.push_back(payload);
+      }
+    }
+  }
+  return cues;
+}
+
 std::string WebVttPlainText(std::string_view payload) {
   std::string output;
   output.reserve(payload.size());
