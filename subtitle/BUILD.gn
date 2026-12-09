@@ -9,6 +9,8 @@ ave_library("subtitle") {
     "subtitle.cc",
     "subtitle.h",
     "ttml.cc",
+    "vobsub.cc",
+    "vobsub.h",
   ]
   deps = [
     "//base:byte_utils",

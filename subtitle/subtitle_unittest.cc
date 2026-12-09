@@ -1,4 +1,5 @@
 #include "subtitle.h"
+#include "vobsub.h"
 
 #include <array>
 #include "pgs.h"
@@ -130,6 +131,30 @@ TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
   EXPECT_EQ(layout->vertical, SubtitleLayout::Anchor::kStart);
   EXPECT_TRUE(timeline->At(2000000).cues.empty());
 }
+TEST(SubtitleVobSubTest, DecodesInterlacedFieldsAndStopsOnSpuTime) {
+  auto source = VobSub::Open(
+      "size: 720x480\n"
+      "palette: 000000,ff0000,00ff00,0000ff,000000,000000,000000,000000,"
+      "000000,000000,000000,000000,000000,000000,000000,000000\n");
+  ASSERT_TRUE(source);
+  constexpr std::array<uint8_t, 36> packet{
+      0,    36,   0, 6,    0x90, 0xa0, 0, 0,  0, 30, 1, 3,
+      0x32, 0x10, 4, 0xff, 0xf0, 5,    0, 0,  1, 0,  0, 1,
+      6,    0,    4, 0,    5,    0xff, 0, 88, 0, 30, 2, 0xff};
+  EXPECT_FALSE(source->AddPacket(std::span(packet).first(35), 1000000, 0));
+  ASSERT_TRUE(source->AddPacket(packet, 1000000, 0));
+  const auto snapshot = source->At(1250000);
+  ASSERT_EQ(snapshot.cues.size(), 1U);
+  EXPECT_EQ(snapshot.next_us, 2001244);
+  const auto& bitmap = std::get<SubtitleBitmap>(snapshot.cues.front()->content);
+  ASSERT_EQ(bitmap.height, 2);
+  EXPECT_EQ(bitmap.pixels,
+            (std::vector<uint8_t>{255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0,
+                                  255, 0, 255, 0, 255}));
+  EXPECT_TRUE(source->At(2100000).cues.empty());
+  EXPECT_EQ(source->At(1250000).cues, snapshot.cues);
+}
+
 TEST(SubtitleSampleTest, Tx3gUsesDeclaredTextLength) {
   using namespace std::string_view_literals;
   EXPECT_EQ(Tx3gText("\0\3"

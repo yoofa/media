@@ -1211,27 +1211,29 @@ void MkvDemuxer::ParseCues(KaxCues* cues) {
       auto* track =
           FindTrackByNumber(static_cast<uint32_t>(number->GetValue()));
       if (track && track->type == MediaType::SUBTITLE) {
-        const bool pgs =
-            track->meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE;
-        if (!pgs && track->meta->codec() != CodecId::AVE_CODEC_ID_SUBRIP &&
-            track->meta->codec() != CodecId::AVE_CODEC_ID_WEBVTT &&
-            track->meta->codec() != CodecId::AVE_CODEC_ID_ASS &&
-            track->meta->codec() != CodecId::AVE_CODEC_ID_SSA) {
+        const auto codec = track->meta->codec();
+        const bool bitmap = codec == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE ||
+                            codec == CodecId::AVE_CODEC_ID_DVD_SUBTITLE;
+        if (!bitmap && codec != CodecId::AVE_CODEC_ID_SUBRIP &&
+            codec != CodecId::AVE_CODEC_ID_WEBVTT &&
+            codec != CodecId::AVE_CODEC_ID_ASS &&
+            codec != CodecId::AVE_CODEC_ID_SSA) {
           continue;
         }
         auto* duration = static_cast<libmatroska::KaxCueDuration*>(
             pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueDuration)));
         auto* relative = static_cast<libmatroska::KaxCueRelativePosition*>(
             pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueRelativePosition)));
-        if (relative &&
-            (pgs || (duration &&
-                     duration->GetValue() <= INT64_MAX / timecode_scale_)) &&
+        const bool has_duration =
+            duration && duration->GetValue() <= INT64_MAX / timecode_scale_;
+        if (relative && (bitmap || has_duration) &&
             subtitle_index_.size() < 100000) {
           subtitle_index_.push_back(
               {.start_us = static_cast<int64_t>(start),
                .end_us = static_cast<int64_t>(
-                   start +
-                   (!pgs ? duration->GetValue() * timecode_scale_ / 1000 : 0)),
+                   start + (has_duration
+                                ? duration->GetValue() * timecode_scale_ / 1000
+                                : 0)),
                .cluster = offset,
                .relative = relative->GetValue(),
                .track = track->track_num});
@@ -1253,7 +1255,7 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
     return;
   }
   auto& io = stream_->I_O();
-  std::map<uint32_t, int> pgs_packets;
+  std::map<uint32_t, int> bitmap_packets;
   for (const auto& entry : subtitle_index_ | std::views::reverse) {
     if (entry.cluster >= cluster || position_us < entry.start_us) {
       continue;
@@ -1264,9 +1266,12 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
     }
     const bool pgs =
         track->meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE;
-    // Restore preceding PGS state back to an epoch, with bounded seek I/O.
-    if ((!pgs && position_us >= entry.end_us) ||
-        (pgs && pgs_packets[entry.track]++ >= 64)) {
+    const bool vobsub =
+        track->meta->codec() == CodecId::AVE_CODEC_ID_DVD_SUBTITLE;
+    // PGS may need an epoch replay. A VobSub packet contains its own state.
+    if ((!pgs && !vobsub && position_us >= entry.end_us) ||
+        (pgs && bitmap_packets[entry.track]++ >= 64) ||
+        (vobsub && bitmap_packets[entry.track]++ >= 1)) {
       continue;
     }
     try {
@@ -1333,7 +1338,7 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
         // A display-set PCS at the start of the packet marks an epoch.
         if (pgs && buf.Size() >= 14 && bytes[0] == 0x16 &&
             (bytes[10] & 0x80) != 0) {
-          pgs_packets[entry.track] = 64;
+          bitmap_packets[entry.track] = 64;
         }
       }
     } catch (...) {
