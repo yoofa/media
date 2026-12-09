@@ -25,6 +25,7 @@ struct SubtitleLayout {
   Space space = Space::kVideo;
   Anchor horizontal = Anchor::kStart, vertical = Anchor::kStart;
   int canvas_width = 0, canvas_height = 0;
+  bool operator==(const SubtitleLayout&) const = default;
 };
 struct SubtitleCue {
   std::variant<std::string, SubtitleBitmap> content;
@@ -38,7 +39,10 @@ struct SubtitleSnapshot {
 
 class SubtitleTimeline {
  public:
-  bool Add(int64_t start, int64_t end, std::string_view text);
+  bool Add(int64_t start,
+           int64_t end,
+           std::string_view text,
+           std::optional<SubtitleLayout> layout = {});
   void Replace(int64_t time, SubtitleCues cues);
   SubtitleSnapshot At(int64_t time) const;
 
@@ -57,6 +61,11 @@ class SubtitleTimeline {
 
 std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input);
 std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input);
+// Parses timed paragraphs and clips them to the enclosing media sample.
+bool AddTtml(SubtitleTimeline& timeline,
+             std::string_view input,
+             int64_t sample_start = 0,
+             int64_t sample_end = INT64_MAX);
 std::string_view Tx3gText(std::string_view sample);
 std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample);
 std::string WebVttPlainText(std::string_view payload);

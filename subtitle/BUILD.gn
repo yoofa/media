@@ -6,8 +6,12 @@ ave_library("subtitle") {
     "pgs.h",
     "subtitle.cc",
     "subtitle.h",
+    "ttml.cc",
   ]
-  deps = [ "//base:byte_utils" ]
+  deps = [
+    "//base:byte_utils",
+    "//third_party/tinyxml2",
+  ]
 }
 
 ave_source_set("subtitle_tests") {

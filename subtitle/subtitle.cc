@@ -88,7 +88,10 @@ std::optional<int64_t> WebVttTimestamp(std::string_view text) {
 }
 }  // namespace
 
-bool SubtitleTimeline::Add(int64_t start, int64_t end, std::string_view text) {
+bool SubtitleTimeline::Add(int64_t start,
+                           int64_t end,
+                           std::string_view text,
+                           std::optional<SubtitleLayout> layout) {
   if (start >= end || text.empty() || text.size() > 65536 || count_ >= 100000 ||
       bytes_ + text.size() > 8 * 1024 * 1024 || !ValidText(text)) {
     return false;
@@ -106,6 +109,7 @@ bool SubtitleTimeline::Add(int64_t start, int64_t end, std::string_view text) {
   auto& starts = first->second.starts;
   for (const auto& existing : starts) {
     if (std::get<std::string>(existing->content) == text &&
+        existing->layout == layout &&
         std::ranges::find(last->second.ends, existing) !=
             last->second.ends.end()) {
       return true;
@@ -128,7 +132,7 @@ bool SubtitleTimeline::Add(int64_t start, int64_t end, std::string_view text) {
     ++it->second.active_intervals;
   }
   auto cue = std::make_shared<SubtitleCue>(
-      SubtitleCue{.content = std::string(text), .layout = {}});
+      SubtitleCue{.content = std::string(text), .layout = layout});
   starts.push_back(cue);
   last->second.ends.push_back(cue);
   bytes_ += text.size();

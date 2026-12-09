@@ -104,6 +104,7 @@ constexpr uint32_t FOURCC_dec3 = FourCC('d', 'e', 'c', '3');
 constexpr uint32_t FOURCC_alac = FourCC('a', 'l', 'a', 'c');
 constexpr uint32_t FOURCC_samr = FourCC('s', 'a', 'm', 'r');
 constexpr uint32_t FOURCC_sawb = FourCC('s', 'a', 'w', 'b');
+constexpr uint32_t FOURCC_stpp = FourCC('s', 't', 'p', 'p');
 constexpr uint32_t FOURCC_wvtt = FourCC('w', 'v', 't', 't');
 constexpr uint32_t FOURCC_sbtl = FourCC('s', 'b', 't', 'l');
 constexpr uint32_t FOURCC_tx3g = FourCC('t', 'x', '3', 'g');

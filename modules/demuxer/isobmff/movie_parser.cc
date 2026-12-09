@@ -627,6 +627,7 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
 
   switch (entry_type) {
     case FOURCC_tx3g:
+    case FOURCC_stpp:
     case FOURCC_wvtt:
       track->media_type = media::MediaType::SUBTITLE;
       track->meta = MediaMeta::CreatePtr(track->media_type,
@@ -634,6 +635,9 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
       if (entry_type == FOURCC_tx3g) {
         track->meta->SetMime("application/x-quicktime-tx3g")
             .SetCodec(CodecId::AVE_CODEC_ID_MOV_TEXT);
+      } else if (entry_type == FOURCC_stpp) {
+        track->meta->SetMime("application/ttml+xml")
+            .SetCodec(CodecId::AVE_CODEC_ID_TTML);
       } else {
         track->meta->SetMime("text/vtt").SetCodec(CodecId::AVE_CODEC_ID_WEBVTT);
       }

@@ -138,5 +138,36 @@ TEST(SubtitleSampleTest, BoxedWebVttExtractsEveryCueAndIgnoresEmptySamples) {
       Mp4WebVttPayloads(std::string_view(sample).substr(0, sample.size() - 1))
           .empty());
 }
+TEST(SubtitleTimelineTest, TtmlClipsIntervalsAndKeepsOverlappingRegions) {
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddTtml(timeline, R"xml(
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+<head><layout>
+<region xml:id="bottom" tts:origin="10% 80%" tts:extent="80% 15%" tts:displayAlign="after"/>
+</layout></head>
+<body><div begin="1s" region="bottom">
+<p end="00:00:04.000">First &amp; <span>second</span><br/>New line</p>
+<p begin="1s" dur="1s">Overlap</p>
+</div></body></tt>)xml",
+                      1500000, 4500000));
+  EXPECT_TRUE(timeline.At(1499999).cues.empty());
+  const auto first = timeline.At(1500000);
+  ASSERT_EQ(first.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(first.cues.front()->content),
+            "First & second\nNew line");
+  ASSERT_TRUE(first.cues.front()->layout);
+  EXPECT_FLOAT_EQ(first.cues.front()->layout->y, 0.95F);
+  EXPECT_EQ(first.cues.front()->layout->vertical, SubtitleLayout::Anchor::kEnd);
+  EXPECT_EQ(timeline.At(2500000).cues.size(), 2U);
+  EXPECT_EQ(timeline.At(3000000).cues.size(), 1U);
+  EXPECT_TRUE(timeline.At(4500000).cues.empty());
+}
+TEST(SubtitleTimelineTest, TtmlRejectsMalformedXmlAndDoctype) {
+  SubtitleTimeline timeline;
+  EXPECT_FALSE(AddTtml(timeline, "<tt><body><p>Unclosed</body></tt>"));
+  EXPECT_FALSE(
+      AddTtml(timeline, "<!DOCTYPE tt SYSTEM 'file:///missing'><tt/>"));
+  EXPECT_TRUE(timeline.At(0).cues.empty());
+}
 }  // namespace
 }  // namespace ave::media
