@@ -14,9 +14,13 @@ std::string_view XmlText(const xmlChar* text) {
   return text ? reinterpret_cast<const char*>(text) : "";
 }
 
-std::string Attribute(const xmlNode& element, std::string_view local) {
+std::string Attribute(const xmlNode& element,
+                      std::string_view local,
+                      std::string_view namespace_uri = {}) {
   for (const auto* attr = element.properties; attr; attr = attr->next) {
-    if (XmlText(attr->name) == local) {
+    if (XmlText(attr->name) == local &&
+        (namespace_uri.empty() ||
+         (attr->ns && XmlText(attr->ns->href) == namespace_uri))) {
       const std::unique_ptr<xmlChar, xmlFreeFunc> value(
           xmlNodeListGetString(element.doc, attr->children, 1), xmlFree);
       return std::string(XmlText(value.get()));
@@ -53,7 +57,70 @@ std::optional<T> Number(std::string_view text) {
   return value;
 }
 
-std::optional<int64_t> Time(std::string_view text) {
+struct Timing {
+  uint32_t frame_rate;
+  uint32_t sub_frame_rate;
+  double effective_frame_rate;
+  double tick_rate;
+};
+
+std::optional<Timing> ReadTiming(const xmlNode& root) {
+  constexpr std::string_view kParameterNamespace =
+      "http://www.w3.org/ns/ttml#parameter";
+  const auto parameter = [&](std::string_view name) {
+    return Attribute(root, name, kParameterNamespace);
+  };
+  const auto time_base = parameter("timeBase");
+  if (!time_base.empty() && time_base != "media") {
+    return {};
+  }
+
+  const auto frame_rate_text = parameter("frameRate");
+  const auto sub_frame_rate_text = parameter("subFrameRate");
+  const auto frame_rate = frame_rate_text.empty()
+                              ? std::optional<uint32_t>(30)
+                              : Number<uint32_t>(frame_rate_text);
+  const auto sub_frame_rate = sub_frame_rate_text.empty()
+                                  ? std::optional<uint32_t>(1)
+                                  : Number<uint32_t>(sub_frame_rate_text);
+  if (!frame_rate || *frame_rate == 0 || !sub_frame_rate ||
+      *sub_frame_rate == 0) {
+    return {};
+  }
+
+  double effective_frame_rate = *frame_rate;
+  const auto multiplier = parameter("frameRateMultiplier");
+  if (!multiplier.empty()) {
+    const auto parts = Trim(multiplier);
+    const auto split = parts.find_first_of(" \t\n\r");
+    if (split == parts.npos) {
+      return {};
+    }
+    const auto numerator = Number<uint32_t>(parts.substr(0, split));
+    const auto denominator = Number<uint32_t>(Trim(parts.substr(split)));
+    if (!numerator || *numerator == 0 || !denominator || *denominator == 0) {
+      return {};
+    }
+    effective_frame_rate = effective_frame_rate * *numerator / *denominator;
+  }
+
+  const auto tick_rate_text = parameter("tickRate");
+  double tick_rate =
+      frame_rate_text.empty() ? 1 : effective_frame_rate * *sub_frame_rate;
+  if (!tick_rate_text.empty()) {
+    const auto explicit_tick_rate = Number<uint32_t>(tick_rate_text);
+    if (!explicit_tick_rate || *explicit_tick_rate == 0) {
+      return {};
+    }
+    tick_rate = *explicit_tick_rate;
+  }
+  return Timing{.frame_rate = *frame_rate,
+                .sub_frame_rate = *sub_frame_rate,
+                .effective_frame_rate = effective_frame_rate,
+                .tick_rate = tick_rate};
+}
+
+std::optional<int64_t> Time(std::string_view text, const Timing& timing) {
   const auto colon = text.find(':');
   double seconds = 0;
   if (colon != text.npos) {
@@ -64,12 +131,34 @@ std::optional<int64_t> Time(std::string_view text) {
     const auto hours = Number<int>(text.substr(0, colon));
     const auto minutes =
         Number<int>(text.substr(colon + 1, minutes_end - colon - 1));
-    const auto rest = Number<double>(text.substr(minutes_end + 1));
+    const auto seconds_and_frames = text.substr(minutes_end + 1);
+    const auto frames_at = seconds_and_frames.find(':');
+    const auto seconds_text = seconds_and_frames.substr(0, frames_at);
+    const auto rest = Number<double>(seconds_text);
     if (!hours || !minutes || !rest || *hours < 0 || *minutes < 0 ||
-        *minutes >= 60 || *rest < 0 || *rest >= 60) {
+        *minutes >= 60 || !std::isfinite(*rest) || *rest < 0 || *rest >= 60) {
       return {};
     }
     seconds = static_cast<double>(*hours) * 3600 + *minutes * 60 + *rest;
+
+    if (frames_at != seconds_and_frames.npos) {
+      if (seconds_text.find_first_not_of("0123456789") != seconds_text.npos) {
+        return {};
+      }
+      const auto frame_text = seconds_and_frames.substr(frames_at + 1);
+      const auto dot = frame_text.find('.');
+      const auto frames = Number<uint32_t>(frame_text.substr(0, dot));
+      const auto sub_frames =
+          dot == frame_text.npos ? std::optional<uint32_t>(0)
+                                 : Number<uint32_t>(frame_text.substr(dot + 1));
+      if (!frames || *frames >= timing.frame_rate || !sub_frames ||
+          *sub_frames >= timing.sub_frame_rate) {
+        return {};
+      }
+      seconds +=
+          (*frames + static_cast<double>(*sub_frames) / timing.sub_frame_rate) /
+          timing.effective_frame_rate;
+    }
   } else {
     const auto unit = text.find_first_not_of("0123456789.");
     if (unit == text.npos) {
@@ -88,6 +177,10 @@ std::optional<int64_t> Time(std::string_view text) {
       seconds = *value * 60;
     } else if (suffix == "h") {
       seconds = *value * 3600;
+    } else if (suffix == "f") {
+      seconds = *value / timing.effective_frame_rate;
+    } else if (suffix == "t") {
+      seconds = *value / timing.tick_rate;
     } else {
       return {};
     }
@@ -185,6 +278,7 @@ bool ReadCues(const xmlNode& element,
               Interval sample,
               std::string_view region,
               const Regions& regions,
+              const Timing& timing,
               SubtitleTimeline& timeline) {
   const auto name = XmlText(element.name);
   if (name != "body" && name != "div" && name != "p") {
@@ -194,21 +288,21 @@ bool ReadCues(const xmlNode& element,
   const auto end = Attribute(element, "end");
   const auto duration = Attribute(element, "dur");
   const auto begin_offset =
-      begin.empty() ? std::optional<int64_t>(0) : Time(begin);
+      begin.empty() ? std::optional<int64_t>(0) : Time(begin, timing);
   if (!begin_offset || *begin_offset > parent.end - parent.start) {
     return false;
   }
   const int64_t start = parent.start + *begin_offset;
   int64_t finish = parent.end;
   if (!end.empty()) {
-    const auto offset = Time(end);
+    const auto offset = Time(end, timing);
     if (!offset) {
       return false;
     }
     finish = parent.start + std::min(*offset, parent.end - parent.start);
   }
   if (!duration.empty()) {
-    const auto length = Time(duration);
+    const auto length = Time(duration, timing);
     if (!length || finish < start) {
       return false;
     }
@@ -236,7 +330,7 @@ bool ReadCues(const xmlNode& element,
   for (const auto* child = element.children; child; child = child->next) {
     if (child->type == XML_ELEMENT_NODE) {
       added |= ReadCues(*child, {.start = start, .end = finish}, sample, region,
-                        regions, timeline);
+                        regions, timing, timeline);
     }
   }
   return added;
@@ -264,6 +358,10 @@ bool AddTtml(SubtitleTimeline& timeline,
   if (!root || XmlText(root->name) != "tt") {
     return false;
   }
+  const auto timing = ReadTiming(*root);
+  if (!timing) {
+    return false;
+  }
   Regions regions;
   const xmlNode* body = nullptr;
   for (const auto* child = root->children; child; child = child->next) {
@@ -279,6 +377,6 @@ bool AddTtml(SubtitleTimeline& timeline,
   }
   return body && ReadCues(*body, {.start = 0, .end = sample_end},
                           {.start = sample_start, .end = sample_end}, {},
-                          regions, timeline);
+                          regions, *timing, timeline);
 }
 }  // namespace ave::media

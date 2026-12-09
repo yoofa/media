@@ -175,6 +175,62 @@ TEST(SubtitleTimelineTest, TtmlClipsIntervalsAndKeepsOverlappingRegions) {
   EXPECT_EQ(timeline.At(3000000).cues.size(), 1U);
   EXPECT_TRUE(timeline.At(4500000).cues.empty());
 }
+TEST(SubtitleTimelineTest, TtmlUsesFrameMultiplierSubframesAndTicks) {
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddTtml(timeline, R"xml(
+<tt xmlns:timing="http://www.w3.org/ns/ttml#parameter"
+    timing:frameRate="30" timing:frameRateMultiplier="1000 1001"
+    timing:subFrameRate="2" timing:tickRate="1000">
+<body><div>
+<p begin="00:00:01:14.1" dur="500t">Frames</p>
+<p begin="60f" end="3000t">Ticks</p>
+</div></body></tt>)xml",
+                      1500000, 2500000));
+  EXPECT_TRUE(timeline.At(1499999).cues.empty());
+  const auto first = timeline.At(1500000);
+  ASSERT_EQ(first.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(first.cues.front()->content), "Frames");
+  EXPECT_TRUE(timeline.At(1983817).cues.empty());
+  EXPECT_TRUE(timeline.At(2001999).cues.empty());
+  const auto second = timeline.At(2002000);
+  ASSERT_EQ(second.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(second.cues.front()->content), "Ticks");
+  EXPECT_TRUE(timeline.At(2500000).cues.empty());
+}
+
+TEST(SubtitleTimelineTest, TtmlDefaultsToOneTickPerSecondOrUsesSubframeRate) {
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddTtml(timeline, R"xml(
+<tt><body><p begin="1t" dur="30f">Default rates</p></body></tt>)xml"));
+  EXPECT_TRUE(timeline.At(999999).cues.empty());
+  EXPECT_EQ(timeline.At(1000000).cues.size(), 1U);
+  EXPECT_TRUE(timeline.At(2000000).cues.empty());
+
+  SubtitleTimeline subframes;
+  ASSERT_TRUE(AddTtml(subframes, R"xml(
+<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+    ttp:frameRate="25" ttp:subFrameRate="4">
+<body><p begin="50t" dur="25t">Subframe ticks</p></body></tt>)xml"));
+  EXPECT_TRUE(subframes.At(499999).cues.empty());
+  EXPECT_EQ(subframes.At(500000).cues.size(), 1U);
+  EXPECT_TRUE(subframes.At(750000).cues.empty());
+}
+
+TEST(SubtitleTimelineTest, TtmlRejectsInvalidFrameTiming) {
+  SubtitleTimeline timeline;
+  EXPECT_FALSE(AddTtml(timeline, R"xml(
+<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+    ttp:frameRateMultiplier="1000 0">
+<body><p dur="30f">Invalid rate</p></body></tt>)xml"));
+  EXPECT_FALSE(AddTtml(timeline, R"xml(
+<tt><body><div>
+<p begin="00:00:00:30" dur="1s">Invalid frame</p>
+<p begin="00:00:00:01.1" dur="1s">Invalid subframe</p>
+<p begin="00:00:00.5:01" dur="1s">Mixed clocks</p>
+</div></body></tt>)xml"));
+  EXPECT_TRUE(timeline.At(0).cues.empty());
+}
+
 TEST(SubtitleTimelineTest, TtmlRejectsMalformedXmlAndDoctype) {
   SubtitleTimeline timeline;
   EXPECT_FALSE(AddTtml(timeline, "<tt><body><p>Unclosed</body></tt>"));
