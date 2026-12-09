@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <map>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -59,6 +61,18 @@ constexpr std::array kSubtitleFormats{
                    .codec = CodecId::AVE_CODEC_ID_DVD_SUBTITLE,
                    .mime = "application/vobsub"},
 };
+
+// The WebM mapping prepends a cue identifier and settings, one line each.
+std::string_view WebmVttPayload(std::string_view data) {
+  for (int line = 0; line < 2; ++line) {
+    const auto end = data.find('\n');
+    if (end == data.npos) {
+      return {};
+    }
+    data.remove_prefix(end + 1);
+  }
+  return data;
+}
 
 std::span<const uint8_t> FindDolbyVisionConfig(const uint8_t* data,
                                                size_t size) {
@@ -458,6 +472,9 @@ status_t MkvDemuxer::Init() {
                 MediaMeta::CreatePtr(media_type, MediaMeta::FormatType::kTrack);
             auto& description = meta->track_info()->description;
             description.id = track_num;
+            if (media_type == MediaType::SUBTITLE) {
+              description.codec_tag = codec_str;
+            }
             if (auto* flag = static_cast<libmatroska::KaxTrackFlagDefault*>(
                     entry->FindFirstElt(
                         EBML_INFO(libmatroska::KaxTrackFlagDefault)));
@@ -1016,6 +1033,17 @@ void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
         track->packet_queue.size() >= 256) {
       track->packet_queue.pop_front();
     }
+    if (track->type == MediaType::SUBTITLE &&
+        track->meta->track_info()->description.codec_tag.starts_with(
+            "D_WEBVTT/")) {
+      const auto payload =
+          WebmVttPayload({reinterpret_cast<const char*>(data), size});
+      if (payload.empty()) {
+        continue;
+      }
+      size = static_cast<uint32_t>(payload.size());
+      data = reinterpret_cast<const uint8_t*>(payload.data());
+    }
     std::shared_ptr<MediaFrame> frame =
         MediaFrame::CreateShared(size, track->type);
     if (!frame) {
@@ -1098,21 +1126,25 @@ void MkvDemuxer::ParseCues(KaxCues* cues) {
       auto* track =
           FindTrackByNumber(static_cast<uint32_t>(number->GetValue()));
       if (track && track->type == MediaType::SUBTITLE) {
-        // Only SubRip currently uses interval-based recovery after seeking.
-        if (track->meta->codec() != CodecId::AVE_CODEC_ID_SUBRIP) {
+        const bool pgs =
+            track->meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE;
+        if (!pgs && track->meta->codec() != CodecId::AVE_CODEC_ID_SUBRIP &&
+            track->meta->codec() != CodecId::AVE_CODEC_ID_WEBVTT) {
           continue;
         }
         auto* duration = static_cast<libmatroska::KaxCueDuration*>(
             pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueDuration)));
         auto* relative = static_cast<libmatroska::KaxCueRelativePosition*>(
             pos->FindFirstElt(EBML_INFO(libmatroska::KaxCueRelativePosition)));
-        if (duration && relative &&
-            duration->GetValue() <= INT64_MAX / timecode_scale_ &&
+        if (relative &&
+            (pgs || (duration &&
+                     duration->GetValue() <= INT64_MAX / timecode_scale_)) &&
             subtitle_index_.size() < 100000) {
           subtitle_index_.push_back(
               {.start_us = static_cast<int64_t>(start),
                .end_us = static_cast<int64_t>(
-                   start + duration->GetValue() * timecode_scale_ / 1000),
+                   start +
+                   (!pgs ? duration->GetValue() * timecode_scale_ / 1000 : 0)),
                .cluster = offset,
                .relative = relative->GetValue(),
                .track = track->track_num});
@@ -1124,6 +1156,7 @@ void MkvDemuxer::ParseCues(KaxCues* cues) {
     }
   }
   std::ranges::sort(cues_, {}, &MkvCue::time_us);
+  std::ranges::stable_sort(subtitle_index_, {}, &SubtitleIndexEntry::start_us);
 }
 
 void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
@@ -1133,16 +1166,23 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
     return;
   }
   auto& io = stream_->I_O();
-  for (const auto& entry : subtitle_index_) {
-    if (entry.cluster >= cluster || position_us < entry.start_us ||
-        position_us >= entry.end_us) {
+  std::map<uint32_t, int> pgs_packets;
+  for (const auto& entry : subtitle_index_ | std::views::reverse) {
+    if (entry.cluster >= cluster || position_us < entry.start_us) {
+      continue;
+    }
+    auto* track = FindTrackByNumber(entry.track);
+    if (!track || entry.cluster > INT64_MAX) {
+      continue;
+    }
+    const bool pgs =
+        track->meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE;
+    // Restore preceding PGS state back to an epoch, with bounded seek I/O.
+    if ((!pgs && position_us >= entry.end_us) ||
+        (pgs && pgs_packets[entry.track]++ >= 64)) {
       continue;
     }
     try {
-      auto* track = FindTrackByNumber(entry.track);
-      if (!track || entry.cluster > INT64_MAX) {
-        continue;
-      }
       io.setFilePointer(static_cast<int64_t>(entry.cluster));
 
       std::unique_ptr<EbmlElement> header(
@@ -1155,25 +1195,44 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
       }
       auto offset = header->GetDataStart() + entry.relative;
       io.setFilePointer(static_cast<int64_t>(offset));
-      std::unique_ptr<EbmlElement> child(
-          stream_->FindNextID(EBML_INFO(KaxBlockGroup), 128 * 1024));
+      uint8_t id = 0;
+      if (io.read(&id, 1) != 1 || (id != 0xa3 && id != 0xa0)) {
+        continue;
+      }
+      io.setFilePointer(static_cast<int64_t>(offset));
+      const bool simple = id == 0xa3;
+      std::unique_ptr<EbmlElement> child(stream_->FindNextID(
+          simple ? EBML_INFO(KaxSimpleBlock) : EBML_INFO(KaxBlockGroup),
+          128 * 1024));
       if (!child || child->GetElementPosition() != offset ||
-          EbmlId(*child) != EBML_ID(KaxBlockGroup) ||
           child->GetSize() > 128 * 1024) {
         continue;
       }
-      auto& group = static_cast<KaxBlockGroup&>(*child);
-      group.ReadData(io, SCOPE_ALL_DATA);
-      auto* block =
-          static_cast<KaxBlock*>(group.FindFirstElt(EBML_INFO(KaxBlock)));
+      child->ReadData(io, SCOPE_ALL_DATA);
+      KaxInternalBlock* block =
+          simple ? static_cast<KaxInternalBlock*>(
+                       static_cast<KaxSimpleBlock*>(child.get()))
+                 : static_cast<KaxBlock*>(
+                       static_cast<KaxBlockGroup&>(*child).FindFirstElt(
+                           EBML_INFO(KaxBlock)));
       if (!block || block->TrackNum() != entry.track ||
           block->NumberFrames() != 1) {
         continue;
       }
       auto& buf = block->GetBuffer(0);
       if (buf.Size() > 0 && buf.Size() <= 65536 && buf.Buffer()) {
-        auto frame = MediaFrame::CreateSharedAsCopy(buf.Buffer(), buf.Size(),
-                                                    MediaType::SUBTITLE);
+        auto payload = std::string_view(
+            reinterpret_cast<const char*>(buf.Buffer()), buf.Size());
+        if (track->meta->track_info()->description.codec_tag.starts_with(
+                "D_WEBVTT/")) {
+          payload = WebmVttPayload(payload);
+          if (payload.empty()) {
+            continue;
+          }
+        }
+        auto frame =
+            MediaFrame::CreateShared(payload.size(), MediaType::SUBTITLE);
+        std::memcpy(frame->data(), payload.data(), payload.size());
         frame->meta()
             ->SetPts(base::Timestamp::Micros(entry.start_us))
             .SetDts(base::Timestamp::Micros(entry.start_us))
@@ -1182,7 +1241,13 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
         if (track->packet_queue.size() >= 256) {
           track->packet_queue.pop_front();
         }
-        track->packet_queue.push_back(std::move(frame));
+        track->packet_queue.push_front(std::move(frame));
+        const auto* bytes = buf.Buffer();
+        // A display-set PCS at the start of the packet marks an epoch.
+        if (pgs && buf.Size() >= 14 && bytes[0] == 0x16 &&
+            (bytes[10] & 0x80) != 0) {
+          pgs_packets[entry.track] = 64;
+        }
       }
     } catch (...) {
       AVE_LOG(LS_VERBOSE) << "Invalid Matroska subtitle seek index";

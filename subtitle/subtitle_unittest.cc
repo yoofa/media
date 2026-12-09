@@ -1,8 +1,8 @@
 #include "subtitle.h"
-#include "test/gtest.h"
-#if defined(AVE_SUBTITLE_PGS)
+
+#include <array>
 #include "pgs.h"
-#endif
+#include "test/gtest.h"
 namespace ave::media {
 namespace {
 TEST(SubtitleTimelineTest, ResolveOverlapsAndSeekAcrossStart) {
@@ -36,7 +36,6 @@ TEST(SubtitleTimelineTest, ReplacementsClearAndRestoreOnRewind) {
   EXPECT_TRUE(timeline.At(21).cues.empty());
   EXPECT_EQ(timeline.At(15).cues, SubtitleCues{cue});
 }
-#if defined(AVE_SUBTITLE_PGS)
 TEST(SubtitlePgsTest, RestoresMultiObjectEpochAndExplicitClear) {
   std::string sup;
   auto segment = [&](int seconds, uint8_t type,
@@ -71,7 +70,7 @@ TEST(SubtitlePgsTest, RestoresMultiObjectEpochAndExplicitClear) {
   auto visible = track->Decode(track->DisplayAt(2000000));
   ASSERT_TRUE(visible);
   ASSERT_EQ(visible->size(), 2U);
-  EXPECT_EQ(track->Next(0), 3000000);
+  EXPECT_EQ(track->Next(1000000), 3000000);
   EXPECT_FLOAT_EQ((*visible)[0]->layout->x, 4.F / 32);
   EXPECT_FLOAT_EQ((*visible)[1]->layout->y, 8.F / 16);
   const auto& image = std::get<SubtitleBitmap>((*visible)[0]->content);
@@ -82,6 +81,32 @@ TEST(SubtitlePgsTest, RestoresMultiObjectEpochAndExplicitClear) {
   sup.pop_back();
   EXPECT_FALSE(PgsSource::Open(sup));
 }
-#endif
+TEST(SubtitlePgsTest, PublishesSplitDisplayAtCompositionTime) {
+  PgsSource source;
+  constexpr std::array<uint8_t, 14> composition{0x16, 0, 11, 0,    32, 0, 16,
+                                                0,    0, 1,  0x80, 0,  0, 0};
+  constexpr std::array<uint8_t, 3> end{0x80, 0, 0};
+  EXPECT_FALSE(source.AddPacket(1000, composition));
+  EXPECT_EQ(source.DisplayAt(2000), -1);
+  EXPECT_TRUE(source.AddPacket(1500, end));
+  EXPECT_EQ(source.DisplayAt(1000), 1000);
+  const auto cues = source.Decode(1000);
+  ASSERT_TRUE(cues);
+  EXPECT_TRUE(cues->empty());
+}
+TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
+  const auto timeline = ParseWebVtt(
+      "WEBVTT\r\n\r\nNOTE ignored\r\nmetadata\r\n\r\n"
+      "STYLE\r\n::cue { color: white }\r\n\r\n"
+      "cue-1\r\n00:01.000 --> 00:02.000 line:80%\r\n"
+      "<v Speaker>Hi &amp; &lt;bye&gt;</v>\r\nnext line\r\n");
+  ASSERT_TRUE(timeline);
+  EXPECT_TRUE(timeline->At(999999).cues.empty());
+  const auto snapshot = timeline->At(1000000);
+  ASSERT_EQ(snapshot.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(snapshot.cues.front()->content),
+            "Hi & <bye>\nnext line");
+  EXPECT_TRUE(timeline->At(2000000).cues.empty());
+}
 }  // namespace
 }  // namespace ave::media

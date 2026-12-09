@@ -1,7 +1,7 @@
 #include "subtitle.h"
 
 #include <algorithm>
-#include <charconv>
+#include <array>
 
 namespace ave::media {
 namespace {
@@ -61,6 +61,28 @@ std::optional<int64_t> Time(std::string_view s) {
     return {};
   }
   return (((h * 60LL + m) * 60 + sec) * 1000 + ms) * 1000;
+}
+std::string_view ReadLine(std::string_view& input) {
+  const auto end = input.find('\n');
+  auto line = input.substr(0, end);
+  input.remove_prefix(end == input.npos ? input.size() : end + 1);
+  if (line.ends_with('\r')) {
+    line.remove_suffix(1);
+  }
+  return line;
+}
+
+std::optional<int64_t> WebVttTimestamp(std::string_view text) {
+  const auto second_colon = text.rfind(':');
+  if (second_colon == text.npos || text.find('.') == text.npos ||
+      text.find('.') + 4 != text.size()) {
+    return {};
+  }
+  if (text.size() == 9 || text.size() == 12) {
+    return Time(text.size() == 9 ? "00:" + std::string(text)
+                                 : std::string(text));
+  }
+  return {};
 }
 }  // namespace
 
@@ -151,24 +173,15 @@ std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
   if (input.starts_with("\xef\xbb\xbf")) {
     input.remove_prefix(3);
   }
-  auto line = [&] {
-    auto pos = input.find('\n');
-    auto result = input.substr(0, pos);
-    input.remove_prefix(pos == input.npos ? input.size() : pos + 1);
-    if (result.ends_with('\r')) {
-      result.remove_suffix(1);
-    }
-    return result;
-  };
   auto timeline = std::make_shared<SubtitleTimeline>();
   bool any = false;
   while (!input.empty()) {
-    auto timing = line();
+    auto timing = ReadLine(input);
     if (timing.empty()) {
       continue;
     }
     if (timing.find_first_not_of("0123456789") == timing.npos) {
-      timing = line();
+      timing = ReadLine(input);
     }
     auto arrow = timing.find("-->");
     if (arrow == timing.npos) {
@@ -181,7 +194,7 @@ std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
     }
     std::string text;
     while (!input.empty()) {
-      auto part = line();
+      auto part = ReadLine(input);
       if (part.empty()) {
         break;
       }
@@ -191,6 +204,106 @@ std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
       text += part;
     }
     if (!timeline->Add(*start, *end, text)) {
+      return {};
+    }
+    any = true;
+  }
+  return any ? timeline : nullptr;
+}
+std::string WebVttPlainText(std::string_view payload) {
+  std::string output;
+  output.reserve(payload.size());
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 6>
+      entities{{{"&amp;", "&"},
+                {"&lt;", "<"},
+                {"&gt;", ">"},
+                {"&nbsp;", "\xc2\xa0"},
+                {"&lrm;", "\xe2\x80\x8e"},
+                {"&rlm;", "\xe2\x80\x8f"}}};
+  while (!payload.empty()) {
+    if (payload.front() == '<') {
+      const auto end = payload.find_first_of(">\n<", 1);
+      if (end != payload.npos && payload[end] == '>') {
+        payload.remove_prefix(end + 1);
+        continue;
+      }
+    }
+    if (payload.front() == '&') {
+      const auto entity = std::ranges::find_if(entities, [&](const auto& item) {
+        return payload.starts_with(item.first);
+      });
+      if (entity != std::end(entities)) {
+        output.append(entity->second);
+        payload.remove_prefix(entity->first.size());
+        continue;
+      }
+    }
+    output += payload.front();
+    payload.remove_prefix(1);
+  }
+  return output;
+}
+
+std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
+  if (input.size() > 8 * 1024 * 1024) {
+    return {};
+  }
+  if (input.starts_with("\xef\xbb\xbf")) {
+    input.remove_prefix(3);
+  }
+  const auto header = ReadLine(input);
+  if (header != "WEBVTT" && !header.starts_with("WEBVTT ") &&
+      !header.starts_with("WEBVTT\t")) {
+    return {};
+  }
+  while (!input.empty() && !ReadLine(input).empty()) {
+    // Skip header metadata before the first blank line.
+  }
+  auto timeline = std::make_shared<SubtitleTimeline>();
+  bool any = false;
+  while (!input.empty()) {
+    auto timing = ReadLine(input);
+    if (timing.empty()) {
+      continue;
+    }
+    if (timing == "STYLE" || timing == "REGION" || timing == "NOTE" ||
+        timing.starts_with("NOTE ") || timing.starts_with("NOTE\t")) {
+      while (!input.empty() && !ReadLine(input).empty()) {
+      }
+      continue;
+    }
+    if (timing.find("-->") == timing.npos) {
+      timing = ReadLine(input);
+    }
+    const auto arrow = timing.find("-->");
+    if (arrow == timing.npos) {
+      return {};
+    }
+    auto start = timing.substr(0, arrow);
+    auto end = timing.substr(arrow + 3);
+    const auto start_last = start.find_last_not_of(" \t");
+    const auto end_first = end.find_first_not_of(" \t");
+    if (start_last == start.npos || end_first == end.npos) {
+      return {};
+    }
+    start = start.substr(0, start_last + 1);
+    end.remove_prefix(end_first);
+    end = end.substr(0, end.find_first_of(" \t"));
+    const auto start_us = WebVttTimestamp(start);
+    const auto end_us = WebVttTimestamp(end);
+    std::string text;
+    while (!input.empty()) {
+      const auto line = ReadLine(input);
+      if (line.empty()) {
+        break;
+      }
+      if (!text.empty()) {
+        text += '\n';
+      }
+      text.append(line);
+    }
+    if (!start_us || !end_us ||
+        !timeline->Add(*start_us, *end_us, WebVttPlainText(text))) {
       return {};
     }
     any = true;
