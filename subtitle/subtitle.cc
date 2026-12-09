@@ -3,11 +3,54 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <memory>
+
+#include <libxml/encoding.h>
+#include <libxml/tree.h>
 
 #include "base/byte_utils.h"
 
 namespace ave::media {
 namespace {
+constexpr size_t kMaxSubtitleTextBytes = 8 * 1024 * 1024;
+constexpr std::string_view kUtf16BeBom = "\xfe\xff";
+constexpr std::string_view kUtf16LeBom = "\xff\xfe";
+
+bool HasUtf16Bom(std::string_view input) {
+  return input.starts_with(kUtf16BeBom) || input.starts_with(kUtf16LeBom);
+}
+
+std::string DecodeUtf16(std::string_view input) {
+  const auto encoding = input.starts_with(kUtf16BeBom)
+                            ? XML_CHAR_ENCODING_UTF16BE
+                            : XML_CHAR_ENCODING_UTF16LE;
+  input.remove_prefix(kUtf16BeBom.size());
+  if (input.empty() || input.size() > kMaxSubtitleTextBytes ||
+      input.size() % 2 != 0) {
+    return {};
+  }
+
+  xmlCharEncodingHandler* raw_handler = nullptr;
+  if (xmlLookupCharEncodingHandler(encoding, &raw_handler) != XML_ERR_OK) {
+    return {};
+  }
+  const std::unique_ptr<xmlCharEncodingHandler, decltype(&xmlCharEncCloseFunc)>
+      handler(raw_handler, xmlCharEncCloseFunc);
+  const std::unique_ptr<xmlBuffer, decltype(&xmlBufferFree)> source(
+      xmlBufferCreateSize(input.size()), xmlBufferFree);
+  const std::unique_ptr<xmlBuffer, decltype(&xmlBufferFree)> output(
+      xmlBufferCreate(), xmlBufferFree);
+  if (!source || !output ||
+      xmlBufferAdd(source.get(), reinterpret_cast<const xmlChar*>(input.data()),
+                   static_cast<int>(input.size())) != 0 ||
+      xmlCharEncInFunc(handler.get(), output.get(), source.get()) < 0 ||
+      xmlBufferLength(source.get()) != 0) {
+    return {};
+  }
+  return {reinterpret_cast<const char*>(xmlBufferContent(output.get())),
+          static_cast<size_t>(xmlBufferLength(output.get()))};
+}
+
 bool ValidText(std::string_view text) {
   for (size_t i = 0; i < text.size();) {
     const auto c = static_cast<uint8_t>(text[i++]);
@@ -269,10 +312,17 @@ SubtitleSnapshot SubtitleTimeline::At(int64_t time) const {
   return snapshot;
 }
 std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
-  if (input.size() > 8 * 1024 * 1024) {
+  if (input.size() > kMaxSubtitleTextBytes) {
     return {};
   }
-  if (input.starts_with("\xef\xbb\xbf")) {
+  std::string decoded;
+  if (HasUtf16Bom(input)) {
+    decoded = DecodeUtf16(input);
+    if (decoded.empty() || decoded.size() > kMaxSubtitleTextBytes) {
+      return {};
+    }
+    input = decoded;
+  } else if (input.starts_with("\xef\xbb\xbf")) {
     input.remove_prefix(3);
   }
   auto timeline = std::make_shared<SubtitleTimeline>();
@@ -312,7 +362,7 @@ std::shared_ptr<SubtitleTimeline> ParseSubRip(std::string_view input) {
   }
   return any ? timeline : nullptr;
 }
-std::string_view Tx3gText(std::string_view sample) {
+std::string Tx3gText(std::string_view sample) {
   if (sample.size() < 2) {
     return {};
   }
@@ -323,10 +373,13 @@ std::string_view Tx3gText(std::string_view sample) {
     return {};
   }
   sample = sample.substr(0, length);
+  if (HasUtf16Bom(sample)) {
+    return DecodeUtf16(sample);
+  }
   if (sample.starts_with("\xef\xbb\xbf")) {
     sample.remove_prefix(3);
   }
-  return sample;
+  return std::string(sample);
 }
 
 std::vector<WebVttCue> Mp4WebVttCues(std::string_view sample) {

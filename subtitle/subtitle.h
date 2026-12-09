@@ -66,7 +66,7 @@ bool AddTtml(SubtitleTimeline& timeline,
              std::string_view input,
              int64_t sample_start = 0,
              int64_t sample_end = INT64_MAX);
-std::string_view Tx3gText(std::string_view sample);
+std::string Tx3gText(std::string_view sample);
 // The payload points into the input sample.
 struct WebVttCue {
   std::string_view payload;

@@ -22,6 +22,24 @@ TEST(SubtitleTimelineTest, ResolveOverlapsAndSeekAcrossStart) {
   EXPECT_TRUE(track->At(6000000).cues.empty());
   EXPECT_EQ(track->At(3100000).cues, overlap.cues);
 }
+TEST(SubtitleTimelineTest, ReadsUtf16SubRip) {
+  std::string input = "\xff\xfe";
+  for (const char c :
+       std::string_view("1\r\n00:00:00,000 --> 00:00:01,000\r\n")) {
+    input += c;
+    input += '\0';
+  }
+  input.append("\x2d\x4e\x3d\xd8\x00\xde", 6);  // U+4E2D U+1F600.
+  const auto timeline = ParseSubRip(input);
+  ASSERT_TRUE(timeline);
+  const auto snapshot = timeline->At(0);
+  ASSERT_EQ(snapshot.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(snapshot.cues.front()->content),
+            "\xe4\xb8\xad\xf0\x9f\x98\x80");
+  input.pop_back();
+  EXPECT_FALSE(ParseSubRip(input));
+}
+
 TEST(SubtitleTimelineTest, RejectsMalformedInput) {
   EXPECT_FALSE(ParseSubRip("1\n00:65:30,100 --> 00:66:00,000\nbad\n"));
   EXPECT_FALSE(ParseSubRip("00:00:00,000 --> 00:00:00,001\n\xff"));
@@ -121,6 +139,19 @@ TEST(SubtitleSampleTest, Tx3gUsesDeclaredTextLength) {
                        "abc"sv)
                   .empty());
   EXPECT_TRUE(Tx3gText("\0\0"sv).empty());
+}
+
+TEST(SubtitleSampleTest, Tx3gDecodesUtf16InsideTheDeclaredTextLength) {
+  using namespace std::string_view_literals;
+  EXPECT_EQ(Tx3gText("\0\x08\xfe\xff\x4e\x2d\xd8\x3d\xde\x00"
+                     "styl"sv),
+            "\xe4\xb8\xad\xf0\x9f\x98\x80");
+  EXPECT_EQ(Tx3gText("\0\x04\xff\xfe"
+                     "A\0"sv),
+            "A");
+  EXPECT_TRUE(Tx3gText("\0\x04\xfe\xff\xd8\x3d"
+                       "styl"sv)
+                  .empty());
 }
 
 TEST(SubtitleSampleTest, BoxedWebVttExtractsEveryCueAndIgnoresEmptySamples) {
