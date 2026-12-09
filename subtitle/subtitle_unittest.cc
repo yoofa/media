@@ -106,6 +106,10 @@ TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
   ASSERT_EQ(snapshot.cues.size(), 1U);
   EXPECT_EQ(std::get<std::string>(snapshot.cues.front()->content),
             "Hi & <bye>\nnext line");
+  const auto& layout = snapshot.cues.front()->layout;
+  ASSERT_TRUE(layout);
+  EXPECT_FLOAT_EQ(layout->y, 0.8F);
+  EXPECT_EQ(layout->vertical, SubtitleLayout::Anchor::kStart);
   EXPECT_TRUE(timeline->At(2000000).cues.empty());
 }
 TEST(SubtitleSampleTest, Tx3gUsesDeclaredTextLength) {
@@ -127,15 +131,24 @@ TEST(SubtitleSampleTest, BoxedWebVttExtractsEveryCueAndIgnoresEmptySamples) {
     result.append(payload);
     return result;
   };
-  const auto sample = box("vttc", box("iden", "a") + box("payl", "first")) +
-                      box("vttc", box("payl", "second"));
-  const auto cues = Mp4WebVttPayloads(sample);
+  const auto sample =
+      box("vttc",
+          box("iden", "a") + box("payl", "first") +
+              box("sttg", "line:20%,center position:90%,line-left size:50%")) +
+      box("vttc", box("payl", "second") + box("sttg", "line:-1 size:101%"));
+  const auto cues = Mp4WebVttCues(sample);
   ASSERT_EQ(cues.size(), 2U);
-  EXPECT_EQ(cues[0], "first");
-  EXPECT_EQ(cues[1], "second");
-  EXPECT_TRUE(Mp4WebVttPayloads(box("vtte", "")).empty());
+  EXPECT_EQ(cues[0].payload, "first");
+  ASSERT_TRUE(cues[0].layout);
+  EXPECT_FLOAT_EQ(cues[0].layout->x, 0.9F);
+  EXPECT_NEAR(cues[0].layout->width, 0.1F, 0.000001F);
+  EXPECT_FLOAT_EQ(cues[0].layout->y, 0.2F);
+  EXPECT_EQ(cues[0].layout->vertical, SubtitleLayout::Anchor::kMiddle);
+  EXPECT_EQ(cues[1].payload, "second");
+  EXPECT_FALSE(cues[1].layout);
+  EXPECT_TRUE(Mp4WebVttCues(box("vtte", "")).empty());
   EXPECT_TRUE(
-      Mp4WebVttPayloads(std::string_view(sample).substr(0, sample.size() - 1))
+      Mp4WebVttCues(std::string_view(sample).substr(0, sample.size() - 1))
           .empty());
 }
 TEST(SubtitleTimelineTest, TtmlClipsIntervalsAndKeepsOverlappingRegions) {

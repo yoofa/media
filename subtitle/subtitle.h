@@ -67,7 +67,12 @@ bool AddTtml(SubtitleTimeline& timeline,
              int64_t sample_start = 0,
              int64_t sample_end = INT64_MAX);
 std::string_view Tx3gText(std::string_view sample);
-std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample);
+// The payload points into the input sample.
+struct WebVttCue {
+  std::string_view payload;
+  std::optional<SubtitleLayout> layout;
+};
+std::vector<WebVttCue> Mp4WebVttCues(std::string_view sample);
 std::string WebVttPlainText(std::string_view payload);
 }  // namespace ave::media
 #endif

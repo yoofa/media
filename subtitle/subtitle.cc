@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 
 #include "base/byte_utils.h"
 
@@ -85,6 +86,101 @@ std::optional<int64_t> WebVttTimestamp(std::string_view text) {
                                  : std::string(text));
   }
   return {};
+}
+std::optional<float> WebVttPercentage(std::string_view value) {
+  if (!value.ends_with('%')) {
+    return {};
+  }
+  value.remove_suffix(1);
+  if (value.empty() || value.find_first_not_of("0123456789.") != value.npos) {
+    return {};
+  }
+  float percentage = 0;
+  const auto* end = value.data() + value.size();
+  const auto result = std::from_chars(value.data(), end, percentage);
+  if (result.ec != std::errc{} || result.ptr != end || percentage > 100) {
+    return {};
+  }
+  return percentage / 100;
+}
+
+std::optional<SubtitleLayout> WebVttLayout(std::string_view settings) {
+  using Anchor = SubtitleLayout::Anchor;
+  SubtitleLayout layout{.x = 0.5F,
+                        .y = 0.94F,
+                        .width = 1,
+                        .height = 0,
+                        .horizontal = Anchor::kMiddle,
+                        .vertical = Anchor::kEnd};
+  std::optional<float> position;
+  std::optional<Anchor> position_anchor;
+  float auto_position = 0.5F;
+  Anchor text_anchor = Anchor::kMiddle;
+  bool positioned = false;
+  while (!settings.empty()) {
+    const auto start = settings.find_first_not_of(" \t");
+    if (start == settings.npos) {
+      break;
+    }
+    settings.remove_prefix(start);
+    const auto token = settings.substr(0, settings.find_first_of(" \t"));
+    settings.remove_prefix(token.size());
+    const auto colon = token.find(':');
+    if (colon == token.npos) {
+      continue;
+    }
+    const auto key = token.substr(0, colon);
+    const auto value = token.substr(colon + 1);
+    const auto comma = value.find(',');
+    const auto percentage = WebVttPercentage(value.substr(0, comma));
+    const auto anchor =
+        comma == value.npos ? std::string_view() : value.substr(comma + 1);
+    if (key == "vertical" && (value == "rl" || value == "lr")) {
+      return {};
+    }
+    if (key == "align") {
+      if (value == "left" || value == "start") {
+        text_anchor = Anchor::kStart;
+        auto_position = value == "left" ? 0 : 0.5F;
+      } else if (value == "right" || value == "end") {
+        text_anchor = Anchor::kEnd;
+        auto_position = value == "right" ? 1 : 0.5F;
+      } else if (value == "center") {
+        text_anchor = Anchor::kMiddle;
+        auto_position = 0.5F;
+      }
+    } else if (percentage && key == "line") {
+      layout.y = *percentage;
+      layout.vertical = anchor == "end"      ? Anchor::kEnd
+                        : anchor == "center" ? Anchor::kMiddle
+                                             : Anchor::kStart;
+      positioned = true;
+    } else if (percentage && key == "position") {
+      position = percentage;
+      if (anchor == "line-left") {
+        position_anchor = Anchor::kStart;
+      } else if (anchor == "line-right") {
+        position_anchor = Anchor::kEnd;
+      } else if (anchor == "center") {
+        position_anchor = Anchor::kMiddle;
+      }
+      positioned = true;
+    } else if (percentage && key == "size" && comma == value.npos) {
+      layout.width = *percentage;
+      positioned = true;
+    }
+  }
+  if (!positioned) {
+    return {};
+  }
+  layout.x = position.value_or(auto_position);
+  layout.horizontal = position_anchor.value_or(text_anchor);
+  const float max_width = layout.horizontal == Anchor::kStart ? 1 - layout.x
+                          : layout.horizontal == Anchor::kEnd
+                              ? layout.x
+                              : 2 * std::min(layout.x, 1 - layout.x);
+  layout.width = std::min(layout.width, max_width);
+  return layout;
 }
 }  // namespace
 
@@ -233,7 +329,7 @@ std::string_view Tx3gText(std::string_view sample) {
   return sample;
 }
 
-std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample) {
+std::vector<WebVttCue> Mp4WebVttCues(std::string_view sample) {
   const auto take_box = [](std::string_view& bytes, std::string_view& type,
                            std::string_view& payload) {
     if (bytes.size() < 8) {
@@ -257,7 +353,7 @@ std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample) {
     return true;
   };
 
-  std::vector<std::string_view> cues;
+  std::vector<WebVttCue> cues;
   while (!sample.empty()) {
     std::string_view type, cue;
     if (!take_box(sample, type, cue)) {
@@ -266,14 +362,20 @@ std::vector<std::string_view> Mp4WebVttPayloads(std::string_view sample) {
     if (type != "vttc") {
       continue;
     }
+    WebVttCue parsed;
     while (!cue.empty()) {
       std::string_view child_type, payload;
       if (!take_box(cue, child_type, payload)) {
         return {};
       }
-      if (child_type == "payl" && !payload.empty()) {
-        cues.push_back(payload);
+      if (child_type == "payl") {
+        parsed.payload = payload;
+      } else if (child_type == "sttg") {
+        parsed.layout = WebVttLayout(payload);
       }
+    }
+    if (!parsed.payload.empty()) {
+      cues.push_back(parsed);
     }
   }
   return cues;
@@ -357,9 +459,12 @@ std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
     }
     start = start.substr(0, start_last + 1);
     end.remove_prefix(end_first);
-    end = end.substr(0, end.find_first_of(" \t"));
+    const auto settings_at = end.find_first_of(" \t");
     const auto start_us = WebVttTimestamp(start);
-    const auto end_us = WebVttTimestamp(end);
+    const auto end_us = WebVttTimestamp(end.substr(0, settings_at));
+    const auto layout = settings_at == end.npos
+                            ? std::nullopt
+                            : WebVttLayout(end.substr(settings_at));
     std::string text;
     while (!input.empty()) {
       const auto line = ReadLine(input);
@@ -372,7 +477,7 @@ std::shared_ptr<SubtitleTimeline> ParseWebVtt(std::string_view input) {
       text.append(line);
     }
     if (!start_us || !end_us ||
-        !timeline->Add(*start_us, *end_us, WebVttPlainText(text))) {
+        !timeline->Add(*start_us, *end_us, WebVttPlainText(text), layout)) {
       return {};
     }
     any = true;
