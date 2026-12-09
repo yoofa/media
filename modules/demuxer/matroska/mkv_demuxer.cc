@@ -521,7 +521,7 @@ status_t MkvDemuxer::Init() {
             if (auto* flag = static_cast<libmatroska::KaxTrackFlagDefault*>(
                     entry->FindFirstElt(
                         EBML_INFO(libmatroska::KaxTrackFlagDefault)));
-                flag && flag->GetValue()) {
+                !flag || flag->GetValue()) {
               description.disposition |= media::kTrackDefault;
             }
             if (auto* flag = static_cast<libmatroska::KaxTrackFlagForced*>(
@@ -535,9 +535,15 @@ status_t MkvDemuxer::Init() {
                         EBML_INFO(libmatroska::KaxTrackName)))) {
               description.title = name->GetValueUTF8();
             }
-            if (auto* language = static_cast<libmatroska::KaxTrackLanguage*>(
+            if (auto* ietf = static_cast<libmatroska::KaxLanguageIETF*>(
                     entry->FindFirstElt(
-                        EBML_INFO(libmatroska::KaxTrackLanguage)))) {
+                        EBML_INFO(libmatroska::KaxLanguageIETF)));
+                ietf && !ietf->GetValue().empty()) {
+              description.language = ietf->GetValue();
+            } else if (auto* language =
+                           static_cast<libmatroska::KaxTrackLanguage*>(
+                               entry->FindFirstElt(
+                                   EBML_INFO(libmatroska::KaxTrackLanguage)))) {
               description.language = language->GetValue();
             }
             meta->SetStreamType(media_type);
