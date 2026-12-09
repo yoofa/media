@@ -2,6 +2,8 @@ import("//base/build/ave.gni")
 
 ave_library("subtitle") {
   sources = [
+    "ass_subtitle.cc",
+    "ass_subtitle.h",
     "pgs.cc",
     "pgs.h",
     "subtitle.cc",
@@ -10,6 +12,7 @@ ave_library("subtitle") {
   ]
   deps = [
     "//base:byte_utils",
+    "//third_party/libass",
     "//third_party/libxml",
   ]
 }

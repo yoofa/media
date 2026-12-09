@@ -12,6 +12,7 @@
 
 #include <optional>
 #include <variant>
+#include <vector>
 
 #include "base/buffer.h"
 #include "base/units/time_delta.h"
@@ -168,6 +169,11 @@ struct VideoTrackInfo {
   std::pair<int32_t, int32_t> sample_aspect_ratio = {1, 1};
 };
 
+struct SubtitleFont {
+  std::string name;
+  std::shared_ptr<const base::Buffer> data;
+};
+
 struct OtherTrackInfo {};
 
 enum TrackDisposition : uint32_t {
@@ -215,6 +221,7 @@ struct MediaTrackInfo {
   int32_t codec_level = -1;
   std::pair<int32_t, int32_t> time_base = {0, 1};
   std::shared_ptr<base::Buffer> private_data;
+  std::shared_ptr<const std::vector<SubtitleFont>> subtitle_fonts;
   MediaType track_type = MediaType::UNKNOWN;
   std::variant<OtherTrackInfo, AudioTrackInfo, VideoTrackInfo> track_info;
 };

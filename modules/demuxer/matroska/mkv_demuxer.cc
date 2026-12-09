@@ -128,6 +128,8 @@ using libebml::seek_mode;
 
 using libmatroska::DataBuffer;
 
+using libmatroska::KaxAttached;
+using libmatroska::KaxAttachments;
 using libmatroska::KaxAudioBitDepth;
 using libmatroska::KaxAudioChannels;
 using libmatroska::KaxAudioSamplingFreq;
@@ -148,8 +150,11 @@ using libmatroska::KaxCues;
 using libmatroska::KaxCueTime;
 using libmatroska::KaxCueTrackPositions;
 using libmatroska::KaxDuration;
+using libmatroska::KaxFileData;
+using libmatroska::KaxFileName;
 using libmatroska::KaxInfo;
 using libmatroska::KaxInternalBlock;
+using libmatroska::KaxMimeType;
 using libmatroska::KaxSeekHead;
 using libmatroska::KaxSeekPreRoll;
 using libmatroska::KaxSegment;
@@ -370,6 +375,44 @@ status_t MkvDemuxer::Init() {
 
     // 3. Parse KaxSegment children
     int upper = 0;
+    uint64_t attachments_offset = 0;
+    auto fonts = std::make_shared<std::vector<SubtitleFont>>();
+    const auto read_fonts = [&](KaxAttachments& attachments) {
+      constexpr size_t kMaxAttachmentBytes = 32 * 1024 * 1024;
+      if (!attachments.IsFiniteSize() ||
+          attachments.GetSize() > kMaxAttachmentBytes) {
+        attachments.SkipData(*stream_, EBML_CLASS_CONTEXT(KaxSegment));
+        return;
+      }
+      attachments.ReadData(stream_->I_O(), SCOPE_ALL_DATA);
+      for (auto* element : attachments.GetElementList()) {
+        if (EbmlId(*element) != EBML_ID(KaxAttached)) {
+          continue;
+        }
+        const auto* file = static_cast<KaxAttached*>(element);
+        const auto* name = static_cast<const KaxFileName*>(
+            file->FindFirstElt(EBML_INFO(KaxFileName)));
+        const auto* mime = static_cast<const KaxMimeType*>(
+            file->FindFirstElt(EBML_INFO(KaxMimeType)));
+        const auto* data = static_cast<const KaxFileData*>(
+            file->FindFirstElt(EBML_INFO(KaxFileData)));
+        if (!name || !mime || !data || !data->GetBuffer() ||
+            data->GetSize() == 0) {
+          continue;
+        }
+        const auto type = mime->GetValue();
+        const auto filename = name->GetValueUTF8();
+        if (type.starts_with("font/") ||
+            type == "application/x-truetype-font" ||
+            type == "application/vnd.ms-opentype" ||
+            filename.ends_with(".ttf") || filename.ends_with(".otf") ||
+            filename.ends_with(".ttc")) {
+          fonts->push_back({.name = filename,
+                            .data = std::make_shared<base::Buffer>(
+                                data->GetBuffer(), data->GetSize())});
+        }
+      }
+    };
     EbmlElement* child = stream_->FindNextElement(
         EBML_CLASS_CONTEXT(KaxSegment), upper, UINT64_MAX, true);
     while (child != nullptr && upper <= 0) {
@@ -776,6 +819,14 @@ status_t MkvDemuxer::Init() {
                 segment_->GetGlobalPosition(static_cast<uint64_t>(offset));
           }
         }
+        if (auto* entry = seek_head->FindFirstOf(EBML_INFO(KaxAttachments))) {
+          if (const int64_t offset = entry->Location(); offset >= 0) {
+            attachments_offset =
+                segment_->GetGlobalPosition(static_cast<uint64_t>(offset));
+          }
+        }
+      } else if (EbmlId(*child) == EBML_ID(KaxAttachments)) {
+        read_fonts(*static_cast<KaxAttachments*>(child));
       } else if (EbmlId(*child) == EBML_ID(KaxCues)) {
         auto* cues = static_cast<KaxCues*>(child);
         cues->ReadData(stream_->I_O(), SCOPE_ALL_DATA);
@@ -793,6 +844,40 @@ status_t MkvDemuxer::Init() {
       delete child;
       child = stream_->FindNextElement(EBML_CLASS_CONTEXT(KaxSegment), upper,
                                        UINT64_MAX, true);
+    }
+    const auto uses_fonts = [](const MkvTrack& track) {
+      return track.meta->codec() == CodecId::AVE_CODEC_ID_ASS ||
+             track.meta->codec() == CodecId::AVE_CODEC_ID_SSA;
+    };
+    if (std::ranges::any_of(tracks_, uses_fonts)) {
+      off64_t file_size = 0;
+      if (fonts->empty() && attachments_offset > first_cluster_offset_ &&
+          data_source_->GetSize(&file_size) == OK &&
+          std::cmp_less(attachments_offset, file_size)) {
+        try {
+          stream_->I_O().setFilePointer(
+              static_cast<int64_t>(attachments_offset));
+          int attachment_level = 0;
+          std::unique_ptr<EbmlElement> element(stream_->FindNextElement(
+              EBML_CLASS_CONTEXT(KaxSegment), attachment_level,
+              static_cast<uint64_t>(file_size) - attachments_offset, true));
+          if (element && element->GetElementPosition() == attachments_offset &&
+              EbmlId(*element) == EBML_ID(KaxAttachments)) {
+            read_fonts(*static_cast<KaxAttachments*>(element.get()));
+          }
+        } catch (...) {
+          AVE_LOG(LS_WARNING) << "Matroska could not read font attachments";
+        }
+        stream_->I_O().setFilePointer(
+            static_cast<int64_t>(first_cluster_offset_));
+      }
+      if (!fonts->empty()) {
+        for (auto& track : tracks_) {
+          if (uses_fonts(track)) {
+            track.meta->track_info()->subtitle_fonts = fonts;
+          }
+        }
+      }
     }
   } catch (...) {
     AVE_LOG(LS_ERROR) << "MkvDemuxer::Init: Exception during init parsing";
@@ -1129,7 +1214,9 @@ void MkvDemuxer::ParseCues(KaxCues* cues) {
         const bool pgs =
             track->meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE;
         if (!pgs && track->meta->codec() != CodecId::AVE_CODEC_ID_SUBRIP &&
-            track->meta->codec() != CodecId::AVE_CODEC_ID_WEBVTT) {
+            track->meta->codec() != CodecId::AVE_CODEC_ID_WEBVTT &&
+            track->meta->codec() != CodecId::AVE_CODEC_ID_ASS &&
+            track->meta->codec() != CodecId::AVE_CODEC_ID_SSA) {
           continue;
         }
         auto* duration = static_cast<libmatroska::KaxCueDuration*>(
