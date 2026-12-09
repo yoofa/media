@@ -3,22 +3,23 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <memory>
 
-#include "tinyxml2.h"
+#include <libxml/parser.h>
+#include <libxml/tree.h>
 
 namespace ave::media {
 namespace {
-using tinyxml2::XMLElement;
-
-std::string_view LocalName(std::string_view name) {
-  const auto colon = name.find(':');
-  return colon == name.npos ? name : name.substr(colon + 1);
+std::string_view XmlText(const xmlChar* text) {
+  return text ? reinterpret_cast<const char*>(text) : "";
 }
 
-std::string_view Attribute(const XMLElement& element, std::string_view local) {
-  for (const auto* attr = element.FirstAttribute(); attr; attr = attr->Next()) {
-    if (LocalName(attr->Name()) == local) {
-      return attr->Value();
+std::string Attribute(const xmlNode& element, std::string_view local) {
+  for (const auto* attr = element.properties; attr; attr = attr->next) {
+    if (XmlText(attr->name) == local) {
+      const std::unique_ptr<xmlChar, xmlFreeFunc> value(
+          xmlNodeListGetString(element.doc, attr->children, 1), xmlFree);
+      return std::string(XmlText(value.get()));
     }
   }
   return {};
@@ -118,10 +119,10 @@ std::optional<std::pair<float, float>> PercentPair(std::string_view text) {
   return std::pair{*x / 100, *y / 100};
 }
 
-using Regions = std::map<std::string_view, SubtitleLayout>;
+using Regions = std::map<std::string, SubtitleLayout, std::less<>>;
 
-void ReadRegions(const XMLElement& element, Regions& regions) {
-  if (LocalName(element.Name()) == "region") {
+void ReadRegions(const xmlNode& element, Regions& regions) {
+  if (XmlText(element.name) == "region") {
     const auto id = Attribute(element, "id");
     const auto origin = PercentPair(Attribute(element, "origin"));
     const auto extent = PercentPair(Attribute(element, "extent"));
@@ -142,17 +143,17 @@ void ReadRegions(const XMLElement& element, Regions& regions) {
       regions.emplace(id, layout);
     }
   }
-  for (const auto* child = element.FirstChildElement(); child;
-       child = child->NextSiblingElement()) {
-    ReadRegions(*child, regions);
+  for (const auto* child = element.children; child; child = child->next) {
+    if (child->type == XML_ELEMENT_NODE) {
+      ReadRegions(*child, regions);
+    }
   }
 }
 
-void AppendText(const XMLElement& element, std::string& output, bool& space) {
-  for (const auto* node = element.FirstChild(); node;
-       node = node->NextSibling()) {
-    if (const auto* text = node->ToText()) {
-      for (char c : std::string_view(text->Value())) {
+void AppendText(const xmlNode& element, std::string& output, bool& space) {
+  for (const auto* node = element.children; node; node = node->next) {
+    if (node->type == XML_TEXT_NODE || node->type == XML_CDATA_SECTION_NODE) {
+      for (char c : XmlText(node->content)) {
         if (IsSpace(c)) {
           space = !output.empty() && output.back() != '\n';
         } else {
@@ -163,12 +164,12 @@ void AppendText(const XMLElement& element, std::string& output, bool& space) {
           space = false;
         }
       }
-    } else if (const auto* child = node->ToElement()) {
-      if (LocalName(child->Name()) == "br") {
+    } else if (node->type == XML_ELEMENT_NODE) {
+      if (XmlText(node->name) == "br") {
         output += '\n';
         space = false;
       } else {
-        AppendText(*child, output, space);
+        AppendText(*node, output, space);
       }
     }
   }
@@ -179,13 +180,13 @@ struct Interval {
   int64_t end;
 };
 
-bool ReadCues(const XMLElement& element,
+bool ReadCues(const xmlNode& element,
               Interval parent,
               Interval sample,
               std::string_view region,
               const Regions& regions,
               SubtitleTimeline& timeline) {
-  const auto name = LocalName(element.Name());
+  const auto name = XmlText(element.name);
   if (name != "body" && name != "div" && name != "p") {
     return false;
   }
@@ -216,8 +217,8 @@ bool ReadCues(const XMLElement& element,
   if (start >= finish || start >= sample.end || finish <= sample.start) {
     return false;
   }
-  if (const auto local_region = Attribute(element, "region");
-      !local_region.empty()) {
+  const auto local_region = Attribute(element, "region");
+  if (!local_region.empty()) {
     region = local_region;
   }
   if (name == "p") {
@@ -232,10 +233,11 @@ bool ReadCues(const XMLElement& element,
   }
 
   bool added = false;
-  for (const auto* child = element.FirstChildElement(); child;
-       child = child->NextSiblingElement()) {
-    added |= ReadCues(*child, {.start = start, .end = finish}, sample, region,
-                      regions, timeline);
+  for (const auto* child = element.children; child; child = child->next) {
+    if (child->type == XML_ELEMENT_NODE) {
+      added |= ReadCues(*child, {.start = start, .end = finish}, sample, region,
+                        regions, timeline);
+    }
   }
   return added;
 }
@@ -246,23 +248,29 @@ bool AddTtml(SubtitleTimeline& timeline,
              int64_t sample_start,
              int64_t sample_end) {
   if (input.empty() || input.size() > 8 * 1024 * 1024 || sample_start < 0 ||
-      sample_end <= sample_start || input.find('\0') != input.npos ||
-      input.find("<!DOCTYPE") != input.npos) {
+      sample_end <= sample_start || input.find('\0') != input.npos) {
     return false;
   }
-  tinyxml2::XMLDocument document;
-  if (document.Parse(input.data(), input.size()) != tinyxml2::XML_SUCCESS) {
+  constexpr int kParseOptions = XML_PARSE_NONET | XML_PARSE_NO_XXE |
+                                XML_PARSE_NOERROR | XML_PARSE_NOWARNING;
+  const std::unique_ptr<xmlDoc, decltype(&xmlFreeDoc)> document(
+      xmlReadMemory(input.data(), static_cast<int>(input.size()), nullptr,
+                    nullptr, kParseOptions),
+      xmlFreeDoc);
+  if (!document || document->intSubset || document->extSubset) {
     return false;
   }
-  const auto* root = document.RootElement();
-  if (!root || LocalName(root->Name()) != "tt") {
+  const auto* root = xmlDocGetRootElement(document.get());
+  if (!root || XmlText(root->name) != "tt") {
     return false;
   }
   Regions regions;
-  const XMLElement* body = nullptr;
-  for (const auto* child = root->FirstChildElement(); child;
-       child = child->NextSiblingElement()) {
-    const auto name = LocalName(child->Name());
+  const xmlNode* body = nullptr;
+  for (const auto* child = root->children; child; child = child->next) {
+    if (child->type != XML_ELEMENT_NODE) {
+      continue;
+    }
+    const auto name = XmlText(child->name);
     if (name == "head") {
       ReadRegions(*child, regions);
     } else if (name == "body") {

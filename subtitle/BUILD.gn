@@ -10,7 +10,7 @@ ave_library("subtitle") {
   ]
   deps = [
     "//base:byte_utils",
-    "//third_party/tinyxml2",
+    "//third_party/libxml",
   ]
 }
 

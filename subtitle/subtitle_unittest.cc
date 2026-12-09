@@ -143,10 +143,10 @@ TEST(SubtitleTimelineTest, TtmlClipsIntervalsAndKeepsOverlappingRegions) {
   ASSERT_TRUE(AddTtml(timeline, R"xml(
 <tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
 <head><layout>
-<region xml:id="bottom" tts:origin="10% 80%" tts:extent="80% 15%" tts:displayAlign="after"/>
+<region xml:id="bottom" tts:origin="&#49;0% 80%" tts:extent="80% 15%" tts:displayAlign="after"/>
 </layout></head>
 <body><div begin="1s" region="bottom">
-<p end="00:00:04.000">First &amp; <span>second</span><br/>New line</p>
+<p end="00:00:04.000">First &amp; <span><![CDATA[second]]></span><br/>New line</p>
 <p begin="1s" dur="1s">Overlap</p>
 </div></body></tt>)xml",
                       1500000, 4500000));
@@ -165,8 +165,12 @@ TEST(SubtitleTimelineTest, TtmlClipsIntervalsAndKeepsOverlappingRegions) {
 TEST(SubtitleTimelineTest, TtmlRejectsMalformedXmlAndDoctype) {
   SubtitleTimeline timeline;
   EXPECT_FALSE(AddTtml(timeline, "<tt><body><p>Unclosed</body></tt>"));
-  EXPECT_FALSE(
-      AddTtml(timeline, "<!DOCTYPE tt SYSTEM 'file:///missing'><tt/>"));
+  EXPECT_FALSE(AddTtml(timeline,
+                       "<!DOCTYPE tt SYSTEM 'file:///missing'>"
+                       "<tt><body><p dur='1s'>External DTD</p></body></tt>"));
+  EXPECT_FALSE(AddTtml(timeline,
+                       "<!DOCTYPE tt [<!ENTITY text 'Internal DTD'>]>"
+                       "<tt><body><p dur='1s'>&text;</p></body></tt>"));
   EXPECT_TRUE(timeline.At(0).cues.empty());
 }
 }  // namespace
