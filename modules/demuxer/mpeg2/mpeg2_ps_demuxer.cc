@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "base/ave_config.h"
+#include "base/byte_utils.h"
 #include "base/logging.h"
 #include "media/foundation/bit_reader.h"
 #include "media/foundation/buffer.h"
@@ -84,7 +85,8 @@ status_t Mpeg2PsDemuxer::Init() {
   while (offset_ < kMaxInitBytes) {
     last_err = FeedMore();
     if (HasMediaType(media::MediaType::VIDEO) &&
-        HasMediaType(media::MediaType::AUDIO)) {
+        HasMediaType(media::MediaType::AUDIO) &&
+        HasMediaType(media::MediaType::SUBTITLE)) {
       break;
     }
     if (last_err != OK) {
@@ -465,7 +467,7 @@ ssize_t Mpeg2PsDemuxer::DequeuePES() {
   }
   br.skipBits(header_data_length * 8);
 
-  if (packet_size < 9) {
+  if (packet_size < 9 || data[8] > packet_size - 9) {
     return media::ERROR_MALFORMED;
   }
   const size_t data_length = packet_size - 9 - data[8];
@@ -473,11 +475,28 @@ ssize_t Mpeg2PsDemuxer::DequeuePES() {
     return media::ERROR_MALFORMED;
   }
 
-  TrackState* track = GetOrCreateTrack(stream_id);
+  const bool has_pts = pts_dts_flags == 2 || pts_dts_flags == 3;
+  const std::span<const uint8_t> payload(br.data(), data_length);
+  unsigned track_id = stream_id;
+  size_t skip = 0;
+  if (stream_id == 0xbd && !payload.empty()) {
+    const unsigned substream = payload.front();
+    if (substream >= 0x20 && substream <= 0x3f) {
+      AppendSubpicture(substream,
+                       has_pts ? static_cast<int64_t>(pts * 100 / 9) : -1,
+                       payload.subspan(1));
+      return static_cast<ssize_t>(packet_size);
+    }
+    if (substream >= 0x80 && substream <= 0x87 && payload.size() > 4) {
+      track_id = 0xbd00 | substream;
+      skip = 4;
+    }
+  }
+
   status_t err = OK;
-  if (track != nullptr) {
-    err = AppendPesData(track, pts_dts_flags == 2 || pts_dts_flags == 3, pts,
-                        br.data(), data_length);
+  if (auto* track = GetOrCreateTrack(track_id)) {
+    err = AppendPesData(track, has_pts, pts, payload.data() + skip,
+                        payload.size() - skip);
   }
 
   return err == OK ? static_cast<ssize_t>(packet_size) : err;
@@ -506,7 +525,58 @@ Mpeg2PsDemuxer::TrackState* Mpeg2PsDemuxer::GetOrCreateTrack(
   return track_ptr;
 }
 
+void Mpeg2PsDemuxer::AppendSubpicture(unsigned substream,
+                                      int64_t pts_us,
+                                      std::span<const uint8_t> payload) {
+  const unsigned id = 0xbd00 | substream;
+  auto& slot = tracks_by_id_[id];
+  if (!slot) {
+    auto format = media::MediaMeta::CreatePtr(
+        media::MediaType::SUBTITLE, media::MediaMeta::FormatType::kTrack);
+    format->SetMime("application/vobsub")
+        .SetCodec(CodecId::AVE_CODEC_ID_DVD_SUBTITLE);
+    format->track_info()->description.id = substream;
+    slot = std::make_unique<TrackState>();
+    slot->stream_id = id;
+    slot->source = std::make_shared<media::mpeg2ts::PacketSource>(format);
+    if (scanning_) {
+      MaybeAddVisibleTrack(id);
+    }
+  }
+  auto& track = *slot;
+  if (pts_us >= 0) {
+    track.subpicture.clear();
+    track.subpicture_pts_us = pts_us;
+  }
+  if (track.subpicture_pts_us < 0 ||
+      payload.size() > UINT16_MAX - track.subpicture.size()) {
+    return;
+  }
+  track.subpicture.insert(track.subpicture.end(), payload.begin(),
+                          payload.end());
+  if (track.subpicture.size() < 2) {
+    return;
+  }
+  const size_t size = base::U16_AT(track.subpicture.data());
+  if (size >= 4 && size > track.subpicture.size()) {
+    return;
+  }
+  if (size >= 4) {
+    auto frame = media::MediaFrame::CreateSharedAsCopy(
+        track.subpicture.data(), size, media::MediaType::SUBTITLE);
+    frame->meta()
+        ->SetPts(base::Timestamp::Micros(track.subpicture_pts_us))
+        .SetCodec(CodecId::AVE_CODEC_ID_DVD_SUBTITLE);
+    track.source->QueueAccessUnit(std::move(frame));
+  }
+  track.subpicture.clear();
+  track.subpicture_pts_us = -1;
+}
+
 unsigned Mpeg2PsDemuxer::GuessStreamType(unsigned stream_id) const {
+  if ((stream_id & ~7U) == 0xbd80) {
+    return media::mpeg2ts::TSParser::STREAMTYPE_AC3;
+  }
   if (program_stream_map_valid_) {
     auto it = stream_type_by_esid_.find(stream_id);
     if (it != stream_type_by_esid_.end()) {

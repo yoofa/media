@@ -79,6 +79,13 @@ status_t PacketSourceTrack::Read(std::shared_ptr<media::MediaFrame>& frame,
     }
   }
 
+  if (options && options->GetNonBlocking()) {
+    status_t result = OK;
+    if (!source_->HasBufferAvailable(&result)) {
+      return result == OK ? WOULD_BLOCK : result;
+    }
+  }
+
   for (;;) {
     status_t err = ensure_data_fn_();
     if (err != OK && err != media::ERROR_END_OF_STREAM) {

@@ -108,7 +108,8 @@ status_t Mpeg2TsDemuxer::Init() {
       media::MediaType::UNKNOWN, media::MediaMeta::FormatType::kTrack);
   source_format_->SetMime(media::MEDIA_MIMETYPE_CONTAINER_MPEG2TS);
 
-  parser_ = std::make_unique<media::mpeg2ts::TSParser>();
+  parser_ = std::make_unique<media::mpeg2ts::TSParser>(
+      media::mpeg2ts::TSParser::DISCOVER_CEA_CAPTIONS);
 
   status_t last_err = OK;
   for (size_t i = 0; i < kMaxInitPackets; ++i) {
@@ -116,8 +117,11 @@ status_t Mpeg2TsDemuxer::Init() {
     MaybeAddTrack(media::mpeg2ts::TSParser::VIDEO);
     MaybeAddTrack(media::mpeg2ts::TSParser::AUDIO);
 
+    constexpr size_t kCaptionProbePackets = 2048;
     if (HasTrack(media::mpeg2ts::TSParser::VIDEO) &&
-        HasTrack(media::mpeg2ts::TSParser::AUDIO)) {
+        HasTrack(media::mpeg2ts::TSParser::AUDIO) &&
+        (i + 1 >= kCaptionProbePackets ||
+         !parser_->GetSubtitleSources().empty())) {
       break;
     }
 
@@ -126,6 +130,11 @@ status_t Mpeg2TsDemuxer::Init() {
     }
   }
 
+  for (auto& source : parser_->GetSubtitleSources()) {
+    tracks_.push_back(
+        {.source_type = media::mpeg2ts::TSParser::NUM_SOURCE_TYPES,
+         .packet_source = std::move(source)});
+  }
   if (tracks_.empty()) {
     return last_err == OK ? media::ERROR_UNSUPPORTED : last_err;
   }

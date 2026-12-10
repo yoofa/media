@@ -46,6 +46,7 @@ class Mpeg2TsDemuxer : public Demuxer,
                           size_t track_index) override;
   std::shared_ptr<MediaSource> GetTrack(size_t track_index) override;
   const char* name() override;
+  bool SeekAffectsAllTracks() const override { return true; }
 
  private:
   struct TrackEntry {

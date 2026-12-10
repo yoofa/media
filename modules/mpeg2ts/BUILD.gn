@@ -32,6 +32,7 @@ source_set("mpeg2ts") {
     "../../foundation:media_source",
     "//base:ave_config",
     "//base:logging",
+    "//media/subtitle",
   ]
 }
 

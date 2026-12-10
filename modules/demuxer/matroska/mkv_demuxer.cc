@@ -971,13 +971,8 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
       }
 
       RestoreIndexedSubtitles(target_file_pos, landing_us);
-      stream_->I_O().setFilePointer(static_cast<int64_t>(target_file_pos));
-      if (current_element_) {
-        delete current_element_;
-        current_element_ = nullptr;
-      }
-      current_cluster_ = nullptr;
-      upper_level_ = 0;
+      RestoreUnindexedPgs(target_file_pos, landing_us);
+      ResetClusterCursor(target_file_pos);
     }
   }
 
@@ -1002,12 +997,17 @@ status_t MkvDemuxer::ReadFrame(size_t track_index,
   return OK;
 }
 
-status_t MkvDemuxer::ReadNextBlock() {
+status_t MkvDemuxer::ReadNextBlock(uint64_t pgs_scan_end) {
   while (true) {
     if (current_element_ == nullptr) {
       int upper = 0;
       current_element_ = stream_->FindNextElement(
-          EBML_CLASS_CONTEXT(KaxSegment), upper, UINT64_MAX, true);
+          EBML_CLASS_CONTEXT(KaxSegment), upper,
+          pgs_scan_end
+              ? pgs_scan_end -
+                    std::min(pgs_scan_end, stream_->I_O().getFilePointer())
+              : UINT64_MAX,
+          true);
       if (current_element_ == nullptr) {
         return media::ERROR_END_OF_STREAM;
       }
@@ -1016,6 +1016,11 @@ status_t MkvDemuxer::ReadNextBlock() {
         current_element_ = nullptr;
         return media::ERROR_END_OF_STREAM;
       }
+    }
+
+    if (pgs_scan_end &&
+        current_element_->GetElementPosition() >= pgs_scan_end) {
+      return media::ERROR_END_OF_STREAM;
     }
 
     if (EbmlId(*current_element_) == EBML_ID(KaxCluster)) {
@@ -1027,10 +1032,19 @@ status_t MkvDemuxer::ReadNextBlock() {
 
       while (cluster_child != nullptr) {
         if (cluster_upper > 0) {
+          delete current_element_;
           current_element_ = cluster_child;
           current_cluster_ = nullptr;
           upper_level_ = cluster_upper - 1;
           break;
+        }
+
+        if (pgs_scan_end &&
+            (cluster_child->GetDataStart() >= pgs_scan_end ||
+             cluster_child->GetSize() >
+                 pgs_scan_end - cluster_child->GetDataStart())) {
+          delete cluster_child;
+          return media::ERROR_END_OF_STREAM;
         }
 
         if (EbmlId(*cluster_child) == EBML_ID(KaxClusterTimestamp)) {
@@ -1043,7 +1057,7 @@ status_t MkvDemuxer::ReadNextBlock() {
           auto* sb = static_cast<KaxSimpleBlock*>(cluster_child);
           sb->ReadData(stream_->I_O(), SCOPE_ALL_DATA);
           sb->SetParent(*current_cluster_);
-          EnqueueFramesFromBlock(*sb);
+          EnqueueFramesFromBlock(*sb, 0, pgs_scan_end != 0);
 
           delete cluster_child;
           return OK;
@@ -1061,7 +1075,7 @@ status_t MkvDemuxer::ReadNextBlock() {
             if (duration_el) {
               duration = duration_el->GetValue();
             }
-            EnqueueFramesFromBlock(*block, duration);
+            EnqueueFramesFromBlock(*block, duration, pgs_scan_end != 0);
           }
 
           delete cluster_child;
@@ -1089,10 +1103,12 @@ status_t MkvDemuxer::ReadNextBlock() {
 }
 
 void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
-                                        uint64_t duration_scale_units) {
+                                        uint64_t duration_scale_units,
+                                        bool pgs_only) {
   uint32_t track_num = block.TrackNum();
   MkvTrack* track = FindTrackByNumber(track_num);
-  if (!track) {
+  if (!track || (pgs_only && track->meta->codec() !=
+                                 CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE)) {
     return;
   }
 
@@ -1350,6 +1366,63 @@ void MkvDemuxer::RestoreIndexedSubtitles(uint64_t cluster,
     } catch (...) {
       AVE_LOG(LS_VERBOSE) << "Invalid Matroska subtitle seek index";
     }
+  }
+}
+
+void MkvDemuxer::ResetClusterCursor(uint64_t offset) {
+  delete current_element_;
+  current_element_ = nullptr;
+  current_cluster_ = nullptr;
+  upper_level_ = 0;
+  stream_->I_O().setFilePointer(static_cast<int64_t>(offset));
+}
+
+void MkvDemuxer::RestoreUnindexedPgs(uint64_t cluster, int64_t position_us) {
+  const auto needs_scan = [](const MkvTrack& track) {
+    return track.meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE &&
+           track.packet_queue.empty();
+  };
+  if (cluster <= first_cluster_offset_ ||
+      !std::ranges::any_of(tracks_, needs_scan)) {
+    return;
+  }
+
+  constexpr uint64_t kMaxPrerollBytes = 16 * 1024 * 1024;
+  constexpr int64_t kMaxPrerollUs = 30'000'000;
+  auto start = first_cluster_offset_;
+  const auto begin = std::ranges::lower_bound(
+      cues_,
+      static_cast<uint64_t>(std::max<int64_t>(0, position_us - kMaxPrerollUs)),
+      {}, &MkvCue::time_us);
+  for (auto cue = begin; cue != cues_.end() && cue->file_pos < cluster; ++cue) {
+    if (cluster - cue->file_pos <= kMaxPrerollBytes) {
+      start = cue->file_pos;
+      break;
+    }
+  }
+  if (cluster - start > kMaxPrerollBytes) {
+    return;
+  }
+
+  // Keep indexed replay for tracks that already had usable subtitle cues.
+  std::map<size_t, decltype(MkvTrack::packet_queue)> indexed;
+  for (size_t i = 0; i < tracks_.size(); ++i) {
+    auto& track = tracks_[i];
+    if (track.meta->codec() == CodecId::AVE_CODEC_ID_HDMV_PGS_SUBTITLE &&
+        !track.packet_queue.empty()) {
+      indexed.emplace(i, std::move(track.packet_queue));
+    }
+  }
+  ResetClusterCursor(start);
+  try {
+    while (stream_->I_O().getFilePointer() < cluster &&
+           ReadNextBlock(cluster) == OK) {
+    }
+  } catch (...) {
+    AVE_LOG(LS_VERBOSE) << "Matroska PGS preroll scan could not read a cluster";
+  }
+  for (auto& [index, packets] : indexed) {
+    tracks_[index].packet_queue = std::move(packets);
   }
 }
 

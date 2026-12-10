@@ -10,6 +10,7 @@
 
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,7 @@ class Mpeg2PsDemuxer : public Demuxer,
                           size_t track_index) override;
   std::shared_ptr<MediaSource> GetTrack(size_t track_index) override;
   const char* name() override;
+  bool SeekAffectsAllTracks() const override { return true; }
 
  private:
   struct TrackState {
@@ -55,6 +57,8 @@ class Mpeg2PsDemuxer : public Demuxer,
     unsigned stream_type = 0;
     std::unique_ptr<media::mpeg2ts::ESQueue> queue;
     std::shared_ptr<media::mpeg2ts::PacketSource> source;
+    std::vector<uint8_t> subpicture;
+    int64_t subpicture_pts_us = -1;
   };
 
   bool HasMediaType(ave::media::MediaType type) const;
@@ -78,6 +82,9 @@ class Mpeg2PsDemuxer : public Demuxer,
                          const uint8_t* data,
                          size_t size);
   void DrainTrack(TrackState* track);
+  void AppendSubpicture(unsigned substream,
+                        int64_t pts_us,
+                        std::span<const uint8_t> payload);
   void SignalEOSToTracks(status_t final_result);
 
   std::shared_ptr<MediaMeta> source_format_;

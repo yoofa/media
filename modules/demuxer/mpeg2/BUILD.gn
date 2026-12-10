@@ -13,6 +13,7 @@ source_set("mpeg2_demuxers") {
   public_deps = [ "../:demuxer_interface" ]
   deps = [
     "//base:ave_config",
+    "//base:byte_utils",
     "//base:logging",
     "//media/foundation:bit_reader",
     "//media/foundation:media_buffer",

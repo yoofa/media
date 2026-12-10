@@ -33,6 +33,8 @@ ave_library("default_demuxer_factory") {
 
 ave_library("internal_demuxer_factory") {
   sources = [
+    "avi_demuxer.cc",
+    "avi_demuxer.h",
     "internal_demuxer_factory.cc",
     "internal_demuxer_factory.h",
     "mp4_demuxer.cc",
@@ -46,6 +48,8 @@ ave_library("internal_demuxer_factory") {
     "matroska",
     "mpeg2:mpeg2_demuxers",
     "//base:ave_config",
+    "//base:byte_utils",
+    "//media/subtitle",
     "//base:logging",
     "//base:utils",
     "//base/units:time_delta",

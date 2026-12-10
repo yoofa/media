@@ -48,7 +48,7 @@ enum class DiscontinuityType : int32_t {
 class PacketSource : public MediaSource {
  public:
   explicit PacketSource(std::shared_ptr<MediaMeta> meta);
-  virtual ~PacketSource();
+  ~PacketSource() override;
 
   void SetFormat(std::shared_ptr<MediaMeta> meta);
 

@@ -687,7 +687,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnit(bool force_flush) {
     case Mode::MPEG_AUDIO:
       return DequeueAccessUnitMPEGAudio();
     case Mode::MPEG_VIDEO:
-      return DequeueAccessUnitMPEGVideo();
+      return DequeueAccessUnitMPEGVideo(force_flush);
     case Mode::MPEG4_VIDEO:
       return DequeueAccessUnitMPEG4Video();
     case Mode::PCM_AUDIO:
@@ -1147,8 +1147,76 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitLATM() {
 }
 
 std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitAC3() {
-  AVE_LOG(LS_WARNING) << "AC3 dequeue not fully implemented";
-  return nullptr;
+  constexpr std::array<uint32_t, 3> kSampleRates{48000, 44100, 32000};
+  constexpr std::array<uint32_t, 19> kBitrates{
+      32,  40,  48,  56,  64,  80,  96,  112, 128, 160,
+      192, 224, 256, 320, 384, 448, 512, 576, 640};
+  constexpr std::array<uint8_t, 8> kChannels{2, 1, 2, 3, 3, 4, 4, 5};
+  if (!buffer_ || buffer_->size() < 7) {
+    return {};
+  }
+  const auto* data = buffer_->data();
+  const auto size = buffer_->size();
+  size_t offset = 0;
+  while (offset + 7 <= size) {
+    const auto* sync = data + offset;
+    const auto rate_index = static_cast<size_t>(sync[4] >> 6);
+    const auto size_code = sync[4] & 63U;
+    if (sync[0] != 0x0b || sync[1] != 0x77 ||
+        rate_index >= kSampleRates.size() ||
+        size_code / 2 >= kBitrates.size() || (sync[5] >> 3) > 10) {
+      ++offset;
+      continue;
+    }
+    const auto sample_rate = kSampleRates[rate_index];
+    const auto frame_size =
+        2U * (kBitrates[size_code / 2] * 96000U / sample_rate +
+              (rate_index == 1 ? size_code % 2 : 0));
+    if (frame_size > size - offset) {
+      break;
+    }
+    BitReader bits(sync + 6, 1);
+    const auto mode = bits.getBits(3);
+    if ((mode & 1) != 0 && mode != 1) {
+      bits.skipBits(2);
+    }
+    if ((mode & 4) != 0) {
+      bits.skipBits(2);
+    }
+    if (mode == 2) {
+      bits.skipBits(2);
+    }
+    const auto layout = GuessChannelLayout(
+        static_cast<uint8_t>(kChannels[mode] + bits.getBits(1)));
+    if (!format_) {
+      format_ =
+          MediaMeta::CreatePtr(MediaType::AUDIO, MediaMeta::FormatType::kTrack);
+    }
+    format_->SetMime(MEDIA_MIMETYPE_AUDIO_AC3)
+        .SetCodec(CodecId::AVE_CODEC_ID_AC3)
+        .SetSampleRate(sample_rate)
+        .SetChannelLayout(layout);
+    auto frame = CreateFrameCopy(sync, frame_size, MediaType::AUDIO);
+    const auto pts = FetchTimestamp(offset + frame_size);
+    frame->meta()
+        ->SetMime(MEDIA_MIMETYPE_AUDIO_AC3)
+        .SetCodec(CodecId::AVE_CODEC_ID_AC3)
+        .SetSampleRate(sample_rate)
+        .SetChannelLayout(layout)
+        .SetDuration(base::TimeDelta::Micros(1'536'000'000 / sample_rate));
+    if (pts >= 0) {
+      frame->meta()->SetPts(base::Timestamp::Micros(pts));
+    }
+    memmove(buffer_->data(), sync + frame_size, size - offset - frame_size);
+    buffer_->setRange(0, size - offset - frame_size);
+    return frame;
+  }
+  if (offset > 0) {
+    FetchTimestamp(offset);
+    memmove(buffer_->data(), data + offset, size - offset);
+    buffer_->setRange(0, size - offset);
+  }
+  return {};
 }
 
 std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitEAC3() {
@@ -1166,9 +1234,61 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitMPEGAudio() {
   return nullptr;
 }
 
-std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitMPEGVideo() {
-  AVE_LOG(LS_WARNING) << "MPEG Video dequeue not fully implemented";
-  return nullptr;
+std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitMPEGVideo(
+    bool force_flush) {
+  if (!buffer_ || buffer_->size() < 6) {
+    return {};
+  }
+  const auto* bytes = buffer_->data();
+  const auto size = buffer_->size();
+  size_t sequence = size;
+  size_t picture = size;
+  size_t end = size;
+  for (size_t i = 0; i + 6 <= size; ++i) {
+    if (bytes[i] != 0 || bytes[i + 1] != 0 || bytes[i + 2] != 1) {
+      continue;
+    }
+    const auto code = bytes[i + 3];
+    if (picture != size && (code == 0 || code == 0xb3 || code == 0xb8)) {
+      end = i;
+      break;
+    }
+    if (code == 0xb3 && i + 8 <= size) {
+      sequence = i;
+    } else if (code == 0) {
+      picture = i;
+    }
+  }
+  if (picture == size || (end == size && !force_flush)) {
+    return {};
+  }
+  if (!format_ && sequence < picture) {
+    const auto* header = bytes + sequence + 4;
+    const int width = (header[0] << 4) | (header[1] >> 4);
+    const int height = ((header[1] & 15) << 8) | header[2];
+    if (width > 0 && height > 0) {
+      format_ =
+          MediaMeta::CreatePtr(MediaType::VIDEO, MediaMeta::FormatType::kTrack);
+      format_->SetMime(MEDIA_MIMETYPE_VIDEO_MPEG2)
+          .SetCodec(CodecId::AVE_CODEC_ID_MPEG2VIDEO)
+          .SetWidth(width)
+          .SetHeight(height);
+    }
+  }
+  auto frame = CreateFrameCopy(bytes, end, MediaType::VIDEO);
+  const auto pts = FetchTimestamp(end);
+  frame->meta()
+      ->SetMime(MEDIA_MIMETYPE_VIDEO_MPEG2)
+      .SetCodec(CodecId::AVE_CODEC_ID_MPEG2VIDEO);
+  if (pts >= 0) {
+    frame->meta()->SetPts(base::Timestamp::Micros(pts));
+  }
+  if (((bytes[picture + 5] >> 3) & 7) == 1) {
+    frame->meta()->SetPictureType(PictureType::I);
+  }
+  memmove(buffer_->data(), bytes + end, size - end);
+  buffer_->setRange(0, size - end);
+  return frame;
 }
 
 std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitMPEG4Video() {

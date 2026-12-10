@@ -11,6 +11,7 @@
 #ifndef MODULES_MPEG2TS_TS_PARSER_H
 #define MODULES_MPEG2TS_TS_PARSER_H
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -42,6 +43,7 @@ class TSParser {
     TS_TIMESTAMPS_ARE_ABSOLUTE = 1,
     // Video PES packets contain exactly one (aligned) access unit.
     ALIGNED_VIDEO_DATA = 2,
+    DISCOVER_CEA_CAPTIONS = 4,
   };
 
   enum SourceType { VIDEO = 0, AUDIO = 1, META = 2, NUM_SOURCE_TYPES = 3 };
@@ -90,6 +92,7 @@ class TSParser {
   void SignalEOS(status_t final_result);
 
   std::shared_ptr<PacketSource> GetSource(SourceType type);
+  std::vector<std::shared_ptr<PacketSource>> GetSubtitleSources();
   bool HasSource(SourceType type) const;
 
   bool PTSTimeDeltaEstablished();
@@ -161,9 +164,9 @@ class TSParser {
 
   void UpdatePCR(unsigned pid, uint64_t pcr, uint64_t byte_offset_from_start);
 
-  uint64_t pcr_[2];
-  uint64_t pcr_bytes_[2];
-  int64_t system_time_us_[2];
+  std::array<uint64_t, 2> pcr_;
+  std::array<uint64_t, 2> pcr_bytes_;
+  std::array<int64_t, 2> system_time_us_;
   size_t num_pcrs_;
 
   AVE_DISALLOW_COPY_AND_ASSIGN(TSParser);

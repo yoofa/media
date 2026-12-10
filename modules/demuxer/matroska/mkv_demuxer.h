@@ -107,9 +107,10 @@ class MkvDemuxer : public Demuxer {
                      std::shared_ptr<MediaFrame>& frame,
                      const MediaSource::ReadOptions* options);
 
-  status_t ReadNextBlock();
+  status_t ReadNextBlock(uint64_t pgs_scan_end = 0);
   void EnqueueFramesFromBlock(libmatroska::KaxInternalBlock& block,
-                              uint64_t duration_scale_units = 0);
+                              uint64_t duration_scale_units = 0,
+                              bool pgs_only = false);
   void ParseCues(libmatroska::KaxCues* cues);
   void LoadSeekCues();
   // Matroska CueRelativePosition is relative to the cluster payload.
@@ -119,6 +120,8 @@ class MkvDemuxer : public Demuxer {
     uint32_t track;
   };
   void RestoreIndexedSubtitles(uint64_t cluster, int64_t position_us);
+  void RestoreUnindexedPgs(uint64_t cluster, int64_t position_us);
+  void ResetClusterCursor(uint64_t offset);
   std::vector<SubtitleIndexEntry> subtitle_index_;
   MkvTrack* FindTrackByNumber(uint32_t track_num);
 

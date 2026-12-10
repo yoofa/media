@@ -22,6 +22,7 @@
 #include "foundation/media_frame.h"
 #include "foundation/media_meta.h"
 #include "foundation/message.h"
+#include "media/subtitle/cea_caption.h"
 #include "packet_source.h"
 
 namespace ave {
@@ -35,6 +36,44 @@ namespace {
 constexpr uint8_t kDescriptorIso639Language = 0x0A;
 constexpr uint8_t kAudioTypeUndefined = 0x00;
 constexpr uint8_t kAudioTypeVisualImpairedCommentary = 0x03;
+
+std::shared_ptr<MediaMeta> ParseSubtitleDescriptor(const uint8_t* data,
+                                                   size_t size) {
+  while (size >= 2 && size_t{2} + data[1] <= size) {
+    const auto tag = data[0];
+    const auto length = data[1];
+    const auto* entry = data + 2;
+    if ((tag == 0x59 && length >= 8) || (tag == 0x56 && length >= 5)) {
+      auto format = MediaMeta::CreatePtr(MediaType::SUBTITLE,
+                                         MediaMeta::FormatType::kTrack);
+      auto& description = format->track_info()->description;
+      if (tag == 0x59) {
+        format->SetMime("application/dvbsubs")
+            .SetCodec(CodecId::AVE_CODEC_ID_DVB_SUBTITLE);
+        format->SetPrivateData(4, entry + 4);
+      } else {
+        const auto service = entry[3] >> 3;
+        const auto magazine = entry[3] & 7U;
+        if ((service != 2 && service != 5) || (entry[4] >> 4) > 9 ||
+            (entry[4] & 15) > 9) {
+          size -= 2U + length;
+          data += 2U + length;
+          continue;
+        }
+        const unsigned page = (magazine == 0 ? 8 : magazine) * 100 +
+                              (entry[4] >> 4) * 10U + (entry[4] & 15);
+        format->SetMime("application/teletext")
+            .SetCodec(CodecId::AVE_CODEC_ID_DVB_TELETEXT);
+        description.id = page;
+      }
+      description.language.assign(reinterpret_cast<const char*>(entry), 3);
+      return format;
+    }
+    size -= 2U + length;
+    data += 2U + length;
+  }
+  return {};
+}
 
 uint8_t ParseIso639AudioType(const uint8_t* data, size_t size) {
   size_t offset = 0;
@@ -176,6 +215,21 @@ class TSParser::Stream {
     source_ = std::make_shared<PacketSource>(meta);
   }
 
+  void SetSubtitleFormat(std::shared_ptr<MediaMeta> format) {
+    source_->SetFormat(std::move(format));
+    is_subtitle_ = true;
+  }
+
+  void AppendSubtitleSources(
+      std::vector<std::shared_ptr<PacketSource>>& output) {
+    if (is_subtitle_) {
+      output.push_back(source_);
+    }
+    for (const auto& [service, source] : captions_) {
+      output.push_back(source);
+    }
+  }
+
   unsigned Type() const { return stream_type_; }
   unsigned Pid() const { return elementary_pid_; }
   uint8_t audio_type() const { return audio_type_; }
@@ -267,6 +321,9 @@ class TSParser::Stream {
     if (source_) {
       source_->QueueDiscontinuity(type, extra, false);
     }
+    for (const auto& [service, source] : captions_) {
+      source->QueueDiscontinuity(type, extra, false);
+    }
   }
 
   void SignalEOS(status_t final_result) {
@@ -280,11 +337,16 @@ class TSParser::Stream {
       source_->SignalEOS(final_result);
     }
 
+    for (const auto& [service, source] : captions_) {
+      source->SignalEOS(final_result);
+    }
     eos_reached_ = true;
   }
 
  private:
   TSParser* parser_;
+  bool is_subtitle_ = false;
+  std::map<unsigned, std::shared_ptr<PacketSource>> captions_;
   unsigned elementary_pid_;
   unsigned stream_type_;
   uint8_t audio_type_;
@@ -381,7 +443,7 @@ class TSParser::Stream {
 
     const uint8_t* data_ptr = br->data();
 
-    if (queue_) {
+    if (queue_ || is_subtitle_) {
       int64_t time_us = -1;
       if (pts_dts_flags == 2 || pts_dts_flags == 3) {
         // Convert 90kHz PTS to microseconds
@@ -404,9 +466,25 @@ class TSParser::Stream {
             << " time_us=" << time_us << " flags=" << pts_dts_flags;
       }
 
-      queue_->AppendData(data_ptr, payload_size, time_us);
-
-      DrainAccessUnits(false, event);
+      if (is_subtitle_) {
+        if (time_us >= 0 && payload_size <= 65536) {
+          auto frame =
+              MediaFrame::CreateShared(payload_size, MediaType::SUBTITLE);
+          std::memcpy(frame->data(), data_ptr, payload_size);
+          frame->meta()
+              ->SetPts(base::Timestamp::Micros(time_us))
+              .SetCodec(source_->GetFormat()->codec());
+          status_t result = OK;
+          if (source_->GetAvailableBufferCount(&result) >= 256) {
+            std::shared_ptr<MediaFrame> discarded;
+            source_->DequeueAccessUnit(discarded);
+          }
+          source_->QueueAccessUnit(std::move(frame));
+        }
+      } else {
+        queue_->AppendData(data_ptr, payload_size, time_us);
+        DrainAccessUnits(false, event);
+      }
     }
 
     return OK;
@@ -423,6 +501,65 @@ class TSParser::Stream {
     return err;
   }
 
+  void ExtractCaptions(const MediaFrame& video) {
+    const auto pts = video.meta()->pts();
+    if (!pts.IsFinite() || pts.us() < 0 || !video.data()) {
+      return;
+    }
+    const auto codec =
+        stream_type_ == STREAMTYPE_H264   ? CodecId::AVE_CODEC_ID_H264
+        : stream_type_ == STREAMTYPE_H265 ? CodecId::AVE_CODEC_ID_HEVC
+                                          : CodecId::AVE_CODEC_ID_NONE;
+    auto bytes = ExtractCeaCaptions({video.data(), video.size()}, codec);
+    for (size_t i = 0; i + 2 < bytes.size(); i += 3) {
+      const auto type = bytes[i] & 3U;
+      const unsigned first = bytes[i + 1] & 127U;
+      const unsigned second = bytes[i + 2] & 127U;
+      unsigned service = 0;
+      if (type <= 1 && first >= 0x10 && first <= 0x1f && second >= 0x20) {
+        service = type * 2 + ((first & 8) != 0 ? 2 : 1);
+      } else if (type == 3 && (bytes[i + 2] & 31) != 0) {
+        const auto id = bytes[i + 2] >> 5;
+        if (id > 0 && id < 7) {
+          service = 0x100U + static_cast<unsigned>(id);
+        }
+      }
+      if (service != 0 && !captions_.contains(service)) {
+        const bool digital = service >= 0x100;
+        auto format = MediaMeta::CreatePtr(MediaType::SUBTITLE,
+                                           MediaMeta::FormatType::kTrack);
+        format->SetMime(digital ? "text/cea-708" : "text/cea-608")
+            .SetCodec(digital ? CodecId::AVE_CODEC_ID_EIA_708
+                              : CodecId::AVE_CODEC_ID_EIA_608);
+        auto& description = format->track_info()->description;
+        description.id = service & 255;
+        description.title =
+            (digital ? "SERVICE" : "CC") + std::to_string(*description.id);
+        captions_[service] = std::make_shared<PacketSource>(format);
+      }
+    }
+    bool has_data = false;
+    for (size_t i = 0; i + 2 < bytes.size(); i += 3) {
+      if ((bytes[i] & 3) >= 2 || ((bytes[i + 1] | bytes[i + 2]) & 127) != 0) {
+        has_data = true;
+        break;
+      }
+    }
+    if (has_data && !captions_.empty()) {
+      auto frame = MediaFrame::CreateSharedAsCopy(bytes.data(), bytes.size(),
+                                                  MediaType::SUBTITLE);
+      frame->meta()->SetPts(pts);
+      for (const auto& [service, source] : captions_) {
+        status_t result = OK;
+        if (source->GetAvailableBufferCount(&result) >= 4096) {
+          std::shared_ptr<MediaFrame> discarded;
+          source->DequeueAccessUnit(discarded);
+        }
+        source->QueueAccessUnit(frame);
+      }
+    }
+  }
+
   void DrainAccessUnits(bool flush, TSParser::SyncEvent* event) {
     if (!queue_) {
       return;
@@ -435,6 +572,9 @@ class TSParser::Stream {
         source_->SetFormat(format);
       }
       if (!IsVideo() || format) {
+        if (IsVideo() && (parser_->flags_ & DISCOVER_CEA_CAPTIONS) != 0) {
+          ExtractCaptions(*access_unit);
+        }
         source_->QueueAccessUnit(access_unit);
       }
 
@@ -551,6 +691,13 @@ class TSParser::Program {
     return best_source;
   }
 
+  void AppendSubtitleSources(
+      std::vector<std::shared_ptr<PacketSource>>& output) {
+    for (const auto& [pid, stream] : streams_) {
+      stream->AppendSubtitleSources(output);
+    }
+  }
+
   bool HasSource(TSParser::SourceType type) const {
     for (const auto& pair : streams_) {
       if ((type == TSParser::VIDEO && pair.second->IsVideo()) ||
@@ -623,6 +770,12 @@ class TSParser::Program {
         auto stream =
             std::make_shared<Stream>(parser_, elementary_pid, stream_type);
         stream->SetAudioType(audio_type);
+        if (stream_type == 0x06) {
+          if (auto subtitle =
+                  ParseSubtitleDescriptor(es_info_data, es_info_length)) {
+            stream->SetSubtitleFormat(std::move(subtitle));
+          }
+        }
         streams_[elementary_pid] = stream;
         AVE_LOG(LS_INFO) << "Found stream: PID=" << elementary_pid
                          << " type=" << stream_type
@@ -852,6 +1005,14 @@ void TSParser::SignalEOS(status_t final_result) {
   for (auto& program : programs_) {
     program->SignalEOS(final_result);
   }
+}
+
+std::vector<std::shared_ptr<PacketSource>> TSParser::GetSubtitleSources() {
+  std::vector<std::shared_ptr<PacketSource>> sources;
+  for (const auto& program : programs_) {
+    program->AppendSubtitleSources(sources);
+  }
+  return sources;
 }
 
 std::shared_ptr<PacketSource> TSParser::GetSource(SourceType type) {

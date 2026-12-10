@@ -120,10 +120,10 @@ class ESQueue {
   std::shared_ptr<MediaFrame> DequeueAccessUnitAAC();
   std::shared_ptr<MediaFrame> DequeueAccessUnitLATM();
   static std::shared_ptr<MediaFrame> DequeueAccessUnitEAC3();
-  static std::shared_ptr<MediaFrame> DequeueAccessUnitAC3();
+  std::shared_ptr<MediaFrame> DequeueAccessUnitAC3();
   static std::shared_ptr<MediaFrame> DequeueAccessUnitAC4();
   static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGAudio();
-  static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGVideo();
+  std::shared_ptr<MediaFrame> DequeueAccessUnitMPEGVideo(bool force_flush);
   static std::shared_ptr<MediaFrame> DequeueAccessUnitMPEG4Video();
   static std::shared_ptr<MediaFrame> DequeueAccessUnitPCMAudio();
   static std::shared_ptr<MediaFrame> DequeueAccessUnitMetadata();

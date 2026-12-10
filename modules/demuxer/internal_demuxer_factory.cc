@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "avi_demuxer.h"
 #include "base/logging.h"
 #include "matroska/mkv_demuxer.h"
 #include "mp4_demuxer.h"
@@ -96,8 +97,8 @@ std::shared_ptr<Demuxer> CreateAndInit(
   return demuxer;
 }
 
-const std::array<DemuxerCandidate, 4>& GetCandidates() {
-  static const std::array<DemuxerCandidate, 4> candidates = {{
+const std::array<DemuxerCandidate, 5>& GetCandidates() {
+  static const std::array<DemuxerCandidate, 5> candidates = {{
       {.name = "Mpeg2TsDemuxer",
        .sniff = &Mpeg2TsDemuxer::Sniff,
        .supported_mime_types = &Mpeg2TsDemuxer::SupportedContainerMimeTypes,
@@ -110,6 +111,10 @@ const std::array<DemuxerCandidate, 4>& GetCandidates() {
        .sniff = &Mp4Demuxer::Sniff,
        .supported_mime_types = &Mp4Demuxer::SupportedContainerMimeTypes,
        .create_and_init = &CreateAndInit<Mp4Demuxer>},
+      {.name = "AviDemuxer",
+       .sniff = &AviDemuxer::Sniff,
+       .supported_mime_types = &AviDemuxer::SupportedContainerMimeTypes,
+       .create_and_init = &CreateAndInit<AviDemuxer>},
       {.name = "MkvDemuxer",
        .sniff = &MkvDemuxer::Sniff,
        .supported_mime_types = &MkvDemuxer::SupportedContainerMimeTypes,
