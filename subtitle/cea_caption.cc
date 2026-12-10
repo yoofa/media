@@ -47,13 +47,17 @@ struct Screen {
   static constexpr size_t kRows = 16;
   static constexpr size_t kColumns = 64;
   std::array<std::u32string, kRows> lines;
+  std::array<std::vector<SubtitleTextSpan>, kRows> pens;
   size_t row = 0;
   size_t column = 0;
 
-  void Put(char32_t character) {
+  void Put(char32_t character, SubtitleTextSpan style = {}) {
     if (column < kColumns) {
       auto& line = lines[row];
       line.resize(std::max(line.size(), column + 1), U' ');
+      auto& pen = pens[row];
+      pen.resize(line.size());
+      pen[column] = style;
       line[column++] = character;
     }
   }
@@ -61,18 +65,26 @@ struct Screen {
   void Backspace() {
     if (column > 0) {
       --column;
-      DeleteToEnd();
+      if (column < lines[row].size()) {
+        lines[row][column] = U' ';
+        pens[row][column] = {};
+      }
     }
   }
 
-  void DeleteToEnd() { lines[row].resize(std::min(column, lines[row].size())); }
+  void DeleteToEnd() {
+    lines[row].resize(std::min(column, lines[row].size()));
+    pens[row].resize(lines[row].size());
+  }
 
   void Scroll(size_t rows, size_t bottom) {
     const size_t top = bottom + 1 - std::min(rows, bottom + 1);
     for (size_t i = top; i < bottom; ++i) {
       lines[i] = std::move(lines[i + 1]);
+      pens[i] = std::move(pens[i + 1]);
     }
     lines[bottom].clear();
+    pens[bottom].clear();
     column = 0;
   }
 
@@ -82,6 +94,8 @@ struct Screen {
     size_t first = kRows;
     size_t previous = 0;
     std::string text;
+    size_t units = 0;
+    std::vector<SubtitleTextSpan> styles;
     for (size_t i = 0; i < lines.size(); ++i) {
       const auto end = lines[i].find_last_not_of(U' ');
       if (end == std::u32string::npos) {
@@ -91,9 +105,25 @@ struct Screen {
         first = i;
       } else {
         text.append(i - previous, '\n');
+        units += i - previous;
       }
       previous = i;
-      for (const auto c : std::u32string_view(lines[i]).substr(0, end + 1)) {
+      for (size_t column_index = 0; column_index <= end; ++column_index) {
+        const auto c = lines[i][column_index];
+        auto style = pens[i][column_index];
+        if (style.flags || style.foreground || style.background) {
+          style.start = units;
+          style.end = units + 1;
+          if (!styles.empty() && styles.back().end == units &&
+              styles.back().flags == style.flags &&
+              styles.back().foreground == style.foreground &&
+              styles.back().background == style.background) {
+            styles.back().end = style.end;
+          } else {
+            styles.push_back(style);
+          }
+        }
+        ++units;
         if (c < 0x80) {
           text += static_cast<char>(c);
         } else if (c < 0x800) {
@@ -111,7 +141,9 @@ struct Screen {
         layout.y = 0.05F + 0.06F * static_cast<float>(first);
       }
       cues.push_back(std::make_shared<SubtitleCue>(
-          SubtitleCue{.content = std::move(text), .layout = layout}));
+          SubtitleCue{.content = std::move(text),
+                      .layout = layout,
+                      .styles = std::move(styles)}));
     }
   }
 };
@@ -120,33 +152,59 @@ bool SameCues(const SubtitleCues& lhs, const SubtitleCues& rhs) {
   return std::ranges::equal(lhs, rhs, [](const auto& a, const auto& b) {
     return std::get<std::string>(a->content) ==
                std::get<std::string>(b->content) &&
-           a->layout == b->layout;
+           a->layout == b->layout && a->styles == b->styles;
   });
 }
 
 }  // namespace
 
-std::vector<uint8_t> ExtractH264Captions(std::span<const uint8_t> access_unit) {
+std::vector<uint8_t> ExtractCeaCaptions(std::span<const uint8_t> access_unit,
+                                        CodecId codec,
+                                        size_t nal_length_size) {
+  const bool hevc = codec == CodecId::AVE_CODEC_ID_HEVC;
+  if ((!hevc && codec != CodecId::AVE_CODEC_ID_H264) || nal_length_size > 4) {
+    return {};
+  }
   std::vector<uint8_t> out;
-  for (const auto& nal : H264::FindNaluIndices(access_unit)) {
-    if (nal.payload_size <= 1 ||
-        H264::ParseNaluType(access_unit[nal.payload_start_offset]) !=
-            H264::kSei) {
-      continue;
+  const auto read_nal = [&](std::span<const uint8_t> nal) {
+    const size_t header_size = hevc ? 2 : 1;
+    if (nal.size() <= header_size) {
+      return;
     }
-    const auto rbsp = H264::ParseRbsp(access_unit.subspan(
-        nal.payload_start_offset + 1, nal.payload_size - 1));
+    const auto type = hevc ? (nal.front() >> 1) & 63 : nal.front() & 31;
+    if (hevc ? type != 39 && type != 40 : type != H264::kSei) {
+      return;
+    }
+    const auto rbsp = H264::ParseRbsp(nal.subspan(header_size));
     std::span<const uint8_t> bytes(rbsp);
     while (bytes.size() > 1) {
-      const auto type = ReadSeiValue(bytes);
+      const auto message = ReadSeiValue(bytes);
       const auto size = ReadSeiValue(bytes);
       if (size > bytes.size()) {
         break;
       }
-      if (type == 4) {
+      if (message == 4) {
         ReadTriplets(bytes.first(size), out);
       }
       bytes = bytes.subspan(size);
+    }
+  };
+  if (nal_length_size == 0) {
+    for (const auto& nal : H264::FindNaluIndices(access_unit)) {
+      read_nal(access_unit.subspan(nal.payload_start_offset, nal.payload_size));
+    }
+  } else {
+    while (access_unit.size() >= nal_length_size) {
+      size_t size = 0;
+      for (const auto byte : access_unit.first(nal_length_size)) {
+        size = (size << 8) | byte;
+      }
+      access_unit = access_unit.subspan(nal_length_size);
+      if (size > access_unit.size()) {
+        break;
+      }
+      read_nal(access_unit.first(size));
+      access_unit = access_unit.subspan(size);
     }
   }
   return out;
@@ -214,6 +272,18 @@ class CeaCaption::Decoder {
       } else if (first == 0x11 && second < 0x40) {
         constexpr std::u32string_view kSpecial = U"®°½¿™¢£♪à èâêîôû";
         Current608().Put(kSpecial[second - 0x30]);
+      } else if (first == 0x12 || first == 0x13) {
+        constexpr std::u32string_view kExtended1 =
+            U"ÁÉÓÚÜü´¡*’—©℠•“”ÀÂÇÈÊËëÎÏïÔÙùÛ«»";
+        constexpr std::u32string_view kExtended2 =
+            U"ÃãÍÌìÒòÕõ{}\\^_|~ÄäÖöß¥¤│ÅåØø┌┐└┘";
+        auto& screen = Current608();
+        screen.Backspace();
+        const auto table = first == 0x12 ? kExtended1 : kExtended2;
+        const auto index = static_cast<size_t>(second - 0x20);
+        if (index < table.size()) {
+          screen.Put(table[index]);
+        }
       }
       return true;
     }
@@ -261,7 +331,12 @@ class CeaCaption::Decoder {
     return first >= 0x20 || second >= 0x20;
   }
 
-  bool Decode708(int service, int type, uint8_t first, uint8_t second) {
+  bool Decode708(int service,
+                 int type,
+                 uint8_t first,
+                 uint8_t second,
+                 int64_t pts,
+                 SubtitleTimeline& timeline) {
     if (type == 3) {
       const size_t words = first & 63;
       expected_ = (words == 0 ? 64 : words) * 2 - 1;
@@ -290,7 +365,7 @@ class CeaCaption::Decoder {
         break;
       }
       if (id == service) {
-        DecodeService(bytes.first(size));
+        DecodeService(bytes.first(size), pts, timeline);
         changed = true;
       }
       bytes = bytes.subspan(size);
@@ -299,9 +374,21 @@ class CeaCaption::Decoder {
     return changed;
   }
 
+  bool AdvanceDelay(int64_t pts, SubtitleTimeline& timeline) {
+    if (!deadline_ || *deadline_ > pts) {
+      return false;
+    }
+    const auto time = *deadline_;
+    ReleaseDelay(time, timeline);
+    return Record(time, true, timeline);
+  }
+
+  std::optional<int64_t> Deadline() const { return deadline_; }
+
  private:
   struct Window {
     Screen screen;
+    SubtitleTextSpan pen{};
     bool defined = false;
     bool visible = false;
     size_t rows = Screen::kRows;
@@ -380,44 +467,146 @@ class CeaCaption::Decoder {
     }
   }
 
-  void DecodeService(std::span<const uint8_t> bytes) {
+  void ReleaseDelay(int64_t pts, SubtitleTimeline& timeline) {
+    auto commands = std::exchange(delayed_, {});
+    deadline_.reset();
+    DecodeService(commands, pts, timeline);
+  }
+
+  void DecodeService(std::span<const uint8_t> bytes,
+                     int64_t pts,
+                     SubtitleTimeline& timeline) {
     while (!bytes.empty()) {
+      const auto command = bytes;
       const uint8_t code = bytes.front();
       bytes = bytes.subspan(1);
+      uint8_t extended = 0;
+      size_t size = CommandSize(code);
       if (code == 0x10) {
         if (bytes.empty()) {
           return;
         }
-        const auto ext = bytes.front();
+        extended = bytes.front();
         bytes = bytes.subspan(1);
-        size_t skip = 0;
-        if (ext < 0x20) {
-          skip = ext / 8;
-        } else if (ext >= 0x80 && ext <= 0x8f) {
-          skip = ext < 0x88 ? 4 : 5;
-        } else if (ext >= 0x90 && ext <= 0x9f && !bytes.empty()) {
-          skip = 1U + (bytes.front() & 63);
-        } else if (ext == 0x20 || ext == 0x21) {
-          windows_[current_].screen.Put(U' ');
+        size = 0;
+        if (extended < 0x20) {
+          size = extended / 8;
+        } else if (extended >= 0x80 && extended <= 0x8f) {
+          size = extended < 0x88 ? 4 : 5;
+        } else if (extended >= 0x90 && extended <= 0x9f && !bytes.empty()) {
+          size = 1U + (bytes.front() & 63);
         }
-        if (skip > bytes.size()) {
-          return;
-        }
-        bytes = bytes.subspan(skip);
-        continue;
       }
-      const auto size = CommandSize(code);
       if (size > bytes.size()) {
         return;
       }
-      Execute(code, bytes.first(size));
+      const auto args = bytes.first(size);
       bytes = bytes.subspan(size);
+      if (code == 0x8e) {
+        if (deadline_) {
+          ReleaseDelay(pts, timeline);
+        }
+      } else if (code == 0x8f) {
+        delayed_.clear();
+        deadline_.reset();
+        Execute(code, args);
+      } else if (deadline_) {
+        const auto prefix = command.first(command.size() - bytes.size());
+        if (prefix.size() <= 4096 - delayed_.size()) {
+          delayed_.insert(delayed_.end(), prefix.begin(), prefix.end());
+        }
+      } else if (code == 0x8d) {
+        const auto delay = args.front() * int64_t{100'000};
+        if (delay > 0 && pts <= INT64_MAX - delay) {
+          deadline_ = pts + delay;
+        }
+      } else if (code == 0x10) {
+        char32_t glyph = 0;
+        switch (extended) {
+          case 0x20:
+          case 0x21:
+            glyph = U' ';
+            break;
+          case 0x25:
+            glyph = U'…';
+            break;
+          case 0x2a:
+            glyph = U'Š';
+            break;
+          case 0x2c:
+            glyph = U'Œ';
+            break;
+          case 0x30:
+            glyph = U'█';
+            break;
+          case 0x31:
+            glyph = U'‘';
+            break;
+          case 0x32:
+            glyph = U'’';
+            break;
+          case 0x33:
+            glyph = U'“';
+            break;
+          case 0x34:
+            glyph = U'”';
+            break;
+          case 0x35:
+            glyph = U'•';
+            break;
+          case 0x39:
+            glyph = U'™';
+            break;
+          case 0x3a:
+            glyph = U'š';
+            break;
+          case 0x3c:
+            glyph = U'œ';
+            break;
+          case 0x3d:
+            glyph = U'℠';
+            break;
+          case 0x3f:
+            glyph = U'Ÿ';
+            break;
+          case 0x76:
+            glyph = U'⅛';
+            break;
+          case 0x77:
+            glyph = U'⅜';
+            break;
+          case 0x78:
+            glyph = U'⅝';
+            break;
+          case 0x79:
+            glyph = U'⅞';
+            break;
+          default:
+            break;
+        }
+        if (glyph) {
+          auto& window = windows_[current_];
+          window.screen.Put(glyph, window.pen);
+        }
+      } else {
+        Execute(code, args);
+      }
     }
+  }
+
+  static uint32_t PenColor(uint8_t encoded) {
+    const auto opacity = encoded >> 6;
+    const uint32_t alpha = opacity == 3 ? 0U : opacity == 2 ? 128U : 255U;
+    const unsigned r = ((encoded >> 4) & 3) * 85U;
+    const unsigned g = ((encoded >> 2) & 3) * 85U;
+    const unsigned b = (encoded & 3) * 85U;
+    return (alpha << 24) | (r << 16) | (g << 8) | b;
   }
 
   void Execute(uint8_t code, std::span<const uint8_t> args) {
     if ((code >= 0x20 && code <= 0x7f) || code >= 0xa0) {
-      windows_[current_].screen.Put(code == 0x7f ? U'♪' : code);
+      auto& window = windows_[current_];
+      window.screen.Put(code == 0x7f ? U'♪' : code, window.pen);
     } else if (code >= 0x80 && code <= 0x87) {
       current_ = code - 0x80U;
     } else if (code >= 0x88 && code <= 0x8c) {
@@ -494,6 +683,15 @@ class CeaCaption::Decoder {
           screen.column = 0;
           screen.DeleteToEnd();
           break;
+        case 0x90:
+          window.pen.flags =
+              static_cast<uint8_t>(((args[1] & 0x80) ? kSubtitleItalic : 0) |
+                                   ((args[1] & 0x40) ? kSubtitleUnderline : 0));
+          break;
+        case 0x91:
+          window.pen.foreground = PenColor(args[0]);
+          window.pen.background = PenColor(args[1]);
+          break;
         case 0x92:
           screen.row = std::min<size_t>(args[0] & 15, window.rows - 1);
           screen.column = args[1] & 63;
@@ -512,6 +710,8 @@ class CeaCaption::Decoder {
   std::array<Window, 8> windows_;
   size_t current_ = 0, expected_ = 0;
   std::vector<uint8_t> packet_;
+  std::vector<uint8_t> delayed_;
+  std::optional<int64_t> deadline_;
   SubtitleCues last_;
 };
 
@@ -527,18 +727,22 @@ bool CeaCaption::AddPacket(int64_t pts, std::span<const uint8_t> triplets) {
     timeline_.Replace(pts, {});
     return true;
   }
+  bool advanced = decoder_->AdvanceDelay(pts, timeline_);
   bool changed = false;
   while (triplets.size() >= 3) {
     const int type = triplets[0] & 3;
     if ((triplets[0] & 4) != 0) {
-      changed |=
-          digital_
-              ? decoder_->Decode708(service_, type, triplets[1], triplets[2])
-              : decoder_->Decode608(service_, type, triplets[1], triplets[2]);
+      changed |= digital_ ? decoder_->Decode708(service_, type, triplets[1],
+                                                triplets[2], pts, timeline_)
+                          : decoder_->Decode608(service_, type, triplets[1],
+                                                triplets[2]);
     }
     triplets = triplets.subspan(3);
   }
-  return changed && decoder_->Record(pts, digital_, timeline_);
+  if (changed) {
+    advanced |= decoder_->Record(pts, digital_, timeline_);
+  }
+  return advanced || (changed && decoder_->Deadline().has_value());
 }
 
 void CeaCaption::Reset() {
@@ -546,8 +750,14 @@ void CeaCaption::Reset() {
   timeline_ = SubtitleTimeline();
 }
 
-SubtitleSnapshot CeaCaption::At(int64_t pts) const {
-  return timeline_.At(pts);
+SubtitleSnapshot CeaCaption::At(int64_t pts) {
+  decoder_->AdvanceDelay(pts, timeline_);
+  auto snapshot = timeline_.At(pts);
+  if (const auto deadline = decoder_->Deadline();
+      deadline && (!snapshot.next_us || *deadline < *snapshot.next_us)) {
+    snapshot.next_us = deadline;
+  }
+  return snapshot;
 }
 
 }  // namespace ave::media

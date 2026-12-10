@@ -115,13 +115,59 @@ TEST(SubtitlePgsTest, PublishesSplitDisplayAtCompositionTime) {
   ASSERT_TRUE(cues);
   EXPECT_TRUE(cues->empty());
 }
+TEST(SubtitleStyleTest, MarkupRetainsUtf16SpanOffsets) {
+  const auto timeline = ParseSubRip(
+      "1\n00:00:00,000 --> 00:00:02,000\n🙂<b>Bold</b> <font "
+      "color=red>red</font>\n");
+  ASSERT_TRUE(timeline);
+  const auto snapshot = timeline->At(1000);
+  ASSERT_EQ(snapshot.cues.size(), 1U);
+  const auto& cue = *snapshot.cues.front();
+  EXPECT_EQ(std::get<std::string>(cue.content), "🙂Bold red");
+  ASSERT_EQ(cue.styles.size(), 2U);
+  EXPECT_EQ(cue.styles[1].start, 2U);
+  EXPECT_EQ(cue.styles[1].end, 6U);
+  EXPECT_EQ(cue.styles[1].flags, kSubtitleBold);
+  EXPECT_EQ(cue.styles[0].foreground, 0xffff0000U);
+}
+
+TEST(SubtitleStyleTest, ReadsTtmlNamedStylesAndInlineOverrides) {
+  SubtitleTimeline timeline;
+  ASSERT_TRUE(AddTtml(
+      timeline,
+      R"(<tt><head><styling><style id="base" fontWeight="bold" color="yellow"/>
+         </styling></head><body style="base"><p begin="0s" end="2s">
+         A<span fontWeight="normal" textDecoration="underline">B</span>
+         </p></body></tt>)"));
+  const auto snapshot = timeline.At(1000);
+  ASSERT_EQ(snapshot.cues.size(), 1U);
+  const auto& styles = snapshot.cues.front()->styles;
+  ASSERT_EQ(styles.size(), 2U);
+  EXPECT_EQ(styles[0].flags, kSubtitleBold);
+  EXPECT_EQ(styles[1].flags, kSubtitleUnderline);
+  EXPECT_EQ(styles[1].foreground, 0xffffff00U);
+}
+
 TEST(CeaCaptionTest, ExtractsOnlyValidA53Triplets) {
   constexpr std::array<uint8_t, 24> kSei{
       0,   0, 1,    6,    4,    17,   0xb5, 0,    0x31, 'G',  'A',  '9',
       '4', 3, 0x42, 0xff, 0xfc, 0x94, 0x20, 0xf9, 0x80, 0x80, 0xff, 0x80};
-  EXPECT_EQ(ExtractH264Captions(kSei),
+  EXPECT_EQ(ExtractCeaCaptions(kSei, CodecId::AVE_CODEC_ID_H264),
             (std::vector<uint8_t>{0xfc, 0x94, 0x20}));
-  EXPECT_TRUE(ExtractH264Captions(std::span(kSei).first(19)).empty());
+  EXPECT_TRUE(
+      ExtractCeaCaptions(std::span(kSei).first(19), CodecId::AVE_CODEC_ID_H264)
+          .empty());
+}
+
+TEST(CeaCaptionTest, ExtractsLengthPrefixedHevcSei) {
+  constexpr std::array<uint8_t, 21> kSample{
+      0,   0,   0,   17,  0x4e, 1,    4,    13,   0xb5, 0,   0x31,
+      'G', 'A', '9', '4', 3,    0x41, 0xff, 0xfc, 0x94, 0x20};
+  EXPECT_EQ(ExtractCeaCaptions(kSample, CodecId::AVE_CODEC_ID_HEVC, 4),
+            (std::vector<uint8_t>{0xfc, 0x94, 0x20}));
+  EXPECT_TRUE(ExtractCeaCaptions(std::span(kSample).first(20),
+                                 CodecId::AVE_CODEC_ID_HEVC, 4)
+                  .empty());
 }
 
 TEST(CeaCaptionTest, PopOnAndClearOnSelected608Channel) {
@@ -159,6 +205,22 @@ TEST(CeaCaptionTest, Reassembles708PacketAndFiltersService) {
   constexpr std::array<uint8_t, 6> kHide{0xff, 0x42, 0x22, 0xfe, 0x8a, 1};
   EXPECT_TRUE(caption.AddPacket(3000, kHide));
   EXPECT_TRUE(caption.At(3000).cues.empty());
+}
+
+TEST(CeaCaptionTest, Delays708TextAndAppliesPenStyles) {
+  constexpr std::array<uint8_t, 24> kCommands{
+      0xff, 8, 0x2d, 0xfe, 0x98, 0x20, 0xfe, 40,   100, 0xfe, 0x01, 20,
+      0xfe, 0, 0x90, 0xfe, 0,    0xc0, 0xfe, 0x8d, 5,   0xfe, 'X',  0};
+  CeaCaption caption(true, 1);
+  ASSERT_TRUE(caption.AddPacket(1000, kCommands));
+  const auto pending = caption.At(500'999);
+  EXPECT_TRUE(pending.cues.empty());
+  EXPECT_EQ(pending.next_us, 501'000);
+  const auto visible = caption.At(501'000);
+  ASSERT_EQ(visible.cues.size(), 1U);
+  ASSERT_EQ(visible.cues.front()->styles.size(), 1U);
+  EXPECT_EQ(visible.cues.front()->styles.front().flags,
+            kSubtitleItalic | kSubtitleUnderline);
 }
 
 TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {

@@ -243,9 +243,68 @@ void ReadRegions(const xmlNode& element, Regions& regions) {
   }
 }
 
-void AppendText(const xmlNode& element, std::string& output, bool& space) {
+using StyleNodes = std::map<std::string, const xmlNode*, std::less<>>;
+
+void ReadStyleNodes(const xmlNode& element, StyleNodes& styles) {
+  if (XmlText(element.name) == "style") {
+    const auto id = Attribute(element, "id");
+    if (!id.empty()) {
+      styles.emplace(id, &element);
+    }
+  }
+  for (const auto* node = element.children; node; node = node->next) {
+    if (node->type == XML_ELEMENT_NODE) {
+      ReadStyleNodes(*node, styles);
+    }
+  }
+}
+
+SubtitleTextSpan ApplyStyle(const xmlNode& element,
+                            const StyleNodes& styles,
+                            SubtitleTextSpan style,
+                            int depth = 0) {
+  const auto id = Attribute(element, "style");
+  if (depth < 8) {
+    if (const auto found = styles.find(id); found != styles.end()) {
+      style = ApplyStyle(*found->second, styles, style, depth + 1);
+    }
+  }
+  const auto weight = Attribute(element, "fontWeight");
+  const auto slant = Attribute(element, "fontStyle");
+  const auto decoration = Attribute(element, "textDecoration");
+  if (weight == "bold") {
+    style.flags |= kSubtitleBold;
+  } else if (weight == "normal") {
+    style.flags &= ~kSubtitleBold;
+  }
+  if (slant == "italic" || slant == "oblique") {
+    style.flags |= kSubtitleItalic;
+  } else if (slant == "normal") {
+    style.flags &= ~kSubtitleItalic;
+  }
+  if (decoration == "underline") {
+    style.flags |= kSubtitleUnderline;
+  } else if (decoration == "noUnderline") {
+    style.flags &= ~kSubtitleUnderline;
+  }
+  if (auto color = SubtitleColor(Attribute(element, "color"))) {
+    style.foreground = color;
+  }
+  if (auto color = SubtitleColor(Attribute(element, "backgroundColor"))) {
+    style.background = color;
+  }
+  return style;
+}
+
+void AppendText(const xmlNode& element,
+                std::string& output,
+                bool& space,
+                const StyleNodes& styles,
+                SubtitleTextSpan style,
+                std::vector<SubtitleTextSpan>& spans) {
   for (const auto* node = element.children; node; node = node->next) {
     if (node->type == XML_TEXT_NODE || node->type == XML_CDATA_SECTION_NODE) {
+      const auto offset = output.size();
       for (char c : XmlText(node->content)) {
         if (IsSpace(c)) {
           space = !output.empty() && output.back() != '\n';
@@ -257,12 +316,21 @@ void AppendText(const xmlNode& element, std::string& output, bool& space) {
           space = false;
         }
       }
+      if (output.size() > offset && spans.size() < 256 &&
+          (style.flags || style.foreground || style.background)) {
+        style.start =
+            SubtitleUtf16Length(std::string_view(output).substr(0, offset));
+        style.end = style.start + SubtitleUtf16Length(
+                                      std::string_view(output).substr(offset));
+        spans.push_back(style);
+      }
     } else if (node->type == XML_ELEMENT_NODE) {
       if (XmlText(node->name) == "br") {
         output += '\n';
         space = false;
       } else {
-        AppendText(*node, output, space);
+        AppendText(*node, output, space, styles,
+                   ApplyStyle(*node, styles, style), spans);
       }
     }
   }
@@ -285,7 +353,9 @@ bool ReadCues(const xmlNode& element,
               std::string_view region,
               const Regions& regions,
               const Timing& timing,
-              SubtitleTimeline& timeline) {
+              SubtitleTimeline& timeline,
+              const StyleNodes& styles,
+              SubtitleTextSpan inherited) {
   const auto name = XmlText(element.name);
   if (name != "body" && name != "div" && name != "p") {
     return false;
@@ -321,23 +391,25 @@ bool ReadCues(const xmlNode& element,
   if (!local_region.empty()) {
     region = local_region;
   }
+  const auto style = ApplyStyle(element, styles, inherited);
   if (name == "p") {
     const auto it = regions.find(region);
     const auto layout =
         it == regions.end() ? std::nullopt : std::optional(it->second);
     bool space = false;
     std::string text;
-    AppendText(element, text, space);
+    std::vector<SubtitleTextSpan> spans;
+    AppendText(element, text, space, styles, style, spans);
     return timeline.Add(std::max(start, sample.start) + sample.offset,
                         std::min(finish, sample.end) + sample.offset, text,
-                        layout);
+                        layout, std::move(spans));
   }
 
   bool added = false;
   for (const auto* child = element.children; child; child = child->next) {
     if (child->type == XML_ELEMENT_NODE) {
       added |= ReadCues(*child, {.start = start, .end = finish}, sample, region,
-                        regions, timing, timeline);
+                        regions, timing, timeline, styles, style);
     }
   }
   return added;
@@ -371,6 +443,7 @@ bool AddTtml(SubtitleTimeline& timeline,
     return false;
   }
   Regions regions;
+  StyleNodes styles;
   const xmlNode* body = nullptr;
   for (const auto* child = root->children; child; child = child->next) {
     if (child->type != XML_ELEMENT_NODE) {
@@ -379,6 +452,7 @@ bool AddTtml(SubtitleTimeline& timeline,
     const auto name = XmlText(child->name);
     if (name == "head") {
       ReadRegions(*child, regions);
+      ReadStyleNodes(*child, styles);
     } else if (name == "body") {
       body = child;
     }
@@ -394,6 +468,6 @@ bool AddTtml(SubtitleTimeline& timeline,
   return ReadCues(
       *body, {.start = 0, .end = document_end},
       {.start = document_start, .end = document_end, .offset = time_offset_us},
-      {}, regions, *timing, timeline);
+      {}, regions, *timing, timeline, styles, {});
 }
 }  // namespace ave::media

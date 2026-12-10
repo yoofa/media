@@ -6,6 +6,8 @@ ave_library("subtitle") {
     "ass_subtitle.h",
     "cea_caption.cc",
     "cea_caption.h",
+    "dvb_subtitle.cc",
+    "dvb_subtitle.h",
     "pgs.cc",
     "pgs.h",
     "subtitle.cc",
@@ -13,10 +15,14 @@ ave_library("subtitle") {
     "ttml.cc",
     "vobsub.cc",
     "vobsub.h",
+    "xsub.cc",
+    "xsub.h",
   ]
   deps = [
     "//base:byte_utils",
+    "//media/codec:codec_id",
     "//media/foundation/h264:h264_common",
+    "//media/foundation:bit_reader",
     "//third_party/libass",
     "//third_party/libxml",
   ]
