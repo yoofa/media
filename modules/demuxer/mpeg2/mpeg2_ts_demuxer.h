@@ -56,6 +56,7 @@ class Mpeg2TsDemuxer : public Demuxer,
 
   bool HasTrack(unsigned type) const;
   void MaybeAddTrack(unsigned type);
+  void AddSubtitleTracks();
   status_t FeedMore();
   status_t FeedUntilBufferAvailable(
       const std::shared_ptr<media::mpeg2ts::PacketSource>& source);

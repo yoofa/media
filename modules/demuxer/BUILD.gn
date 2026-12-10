@@ -49,7 +49,6 @@ ave_library("internal_demuxer_factory") {
     "mpeg2:mpeg2_demuxers",
     "//base:ave_config",
     "//base:byte_utils",
-    "//media/subtitle",
     "//base:logging",
     "//base:utils",
     "//base/units:time_delta",
@@ -57,5 +56,6 @@ ave_library("internal_demuxer_factory") {
     "//media/foundation:media_meta",
     "//media/foundation:media_mimes",
     "//media/foundation:media_source",
+    "//media/subtitle",
   ]
 }

@@ -21,8 +21,8 @@ ave_library("subtitle") {
   deps = [
     "//base:byte_utils",
     "//media/codec:codec_id",
-    "//media/foundation/h264:h264_common",
     "//media/foundation:bit_reader",
+    "//media/foundation/h264:h264_common",
     "//third_party/libass",
     "//third_party/libxml",
   ]

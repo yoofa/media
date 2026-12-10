@@ -7,6 +7,7 @@
 
 #include "mpeg2_ts_demuxer.h"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -130,11 +131,7 @@ status_t Mpeg2TsDemuxer::Init() {
     }
   }
 
-  for (auto& source : parser_->GetSubtitleSources()) {
-    tracks_.push_back(
-        {.source_type = media::mpeg2ts::TSParser::NUM_SOURCE_TYPES,
-         .packet_source = std::move(source)});
-  }
+  AddSubtitleTracks();
   if (tracks_.empty()) {
     return last_err == OK ? media::ERROR_UNSUPPORTED : last_err;
   }
@@ -180,9 +177,24 @@ std::shared_ptr<media::MediaSource> Mpeg2TsDemuxer::GetTrack(
   return std::make_shared<mpeg2::PacketSourceTrack>(
       packet_source,
       [self, packet_source]() {
-        return self->FeedUntilBufferAvailable(packet_source);
+        const auto result = self->FeedUntilBufferAvailable(packet_source);
+        if (self->initialized_) {
+          self->AddSubtitleTracks();
+        }
+        return result;
       },
       en_debug_log_);
+}
+
+void Mpeg2TsDemuxer::AddSubtitleTracks() {
+  for (auto& source : parser_->GetSubtitleSources()) {
+    if (std::ranges::find(tracks_, source, &TrackEntry::packet_source) ==
+        tracks_.end()) {
+      tracks_.push_back(
+          {.source_type = media::mpeg2ts::TSParser::NUM_SOURCE_TYPES,
+           .packet_source = std::move(source)});
+    }
+  }
 }
 
 bool Mpeg2TsDemuxer::HasTrack(unsigned type) const {

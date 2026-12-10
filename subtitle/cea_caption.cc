@@ -210,6 +210,81 @@ std::vector<uint8_t> ExtractCeaCaptions(std::span<const uint8_t> access_unit,
   return out;
 }
 
+void CeaServiceProbe::Add(CeaService service,
+                          std::vector<CeaService>& discovered) {
+  if (std::ranges::find(known_, service) == known_.end()) {
+    known_.push_back(service);
+    discovered.push_back(service);
+  }
+}
+
+void CeaServiceProbe::ResetPacket() {
+  packet_.clear();
+  packet_size_ = 0;
+}
+
+std::vector<CeaService> CeaServiceProbe::Parse(
+    std::span<const uint8_t> triplets) {
+  std::vector<CeaService> discovered;
+  for (; triplets.size() >= 3; triplets = triplets.subspan(3)) {
+    if ((triplets[0] & 4) == 0) {
+      continue;
+    }
+    const auto type = triplets[0] & 3U;
+    const auto first = triplets[1];
+    const auto second = triplets[2];
+    if (type <= 1) {
+      if ((first & 0x70) == 0x10 && (second & 0x7f) >= 0x20 &&
+          std::popcount(first) % 2 == 1 && std::popcount(second) % 2 == 1) {
+        Add({.digital = false, .number = type * 2 + ((first & 8) ? 2U : 1U)},
+            discovered);
+      }
+      continue;
+    }
+    if (type == 3) {
+      const auto words = first & 63U;
+      packet_size_ = 2 * (words ? words : 64) - 1;
+      packet_.assign(1, second);
+    } else if (packet_size_ > packet_.size() &&
+               packet_size_ - packet_.size() >= 2) {
+      packet_.push_back(first);
+      packet_.push_back(second);
+    }
+    if (packet_size_ == 0 || packet_.size() != packet_size_) {
+      continue;
+    }
+    std::span<const uint8_t> blocks(packet_);
+    std::vector<CeaService> services;
+    while (!blocks.empty() && blocks.front()) {
+      unsigned service = blocks.front() >> 5;
+      const size_t size = blocks.front() & 31;
+      size_t header_size = 1;
+      if (service == 7) {
+        if (blocks.size() < 2) {
+          break;
+        }
+        service = blocks[1] & 63U;
+        header_size = 2;
+        if (service < 7) {
+          break;
+        }
+      }
+      if (!service || !size || size > blocks.size() - header_size) {
+        break;
+      }
+      services.push_back({.digital = true, .number = service});
+      blocks = blocks.subspan(header_size + size);
+    }
+    if (std::ranges::all_of(blocks, [](uint8_t value) { return value == 0; })) {
+      for (const auto& service : services) {
+        Add(service, discovered);
+      }
+    }
+    ResetPacket();
+  }
+  return discovered;
+}
+
 class CeaCaption::Decoder {
  public:
   bool Record(int64_t pts, bool digital, SubtitleTimeline& timeline) {

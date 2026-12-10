@@ -10,6 +10,8 @@
 
 #include "ts_parser.h"
 
+#include <deque>
+
 #include <cstring>
 #include <utility>
 
@@ -261,6 +263,8 @@ class TSParser::Stream {
         std::cmp_not_equal(expected_continuity_counter_, continuity_counter)) {
       AVE_LOG(LS_VERBOSE) << "Discontinuity on stream PID " << elementary_pid_;
       payload_started_ = false;
+      caption_probe_.ResetPacket();
+      caption_history_.clear();
       if (pes_buffer_) {
         pes_buffer_->setRange(0, 0);
       }
@@ -314,6 +318,8 @@ class TSParser::Stream {
                            std::shared_ptr<Message> extra) {
     payload_started_ = false;
     expected_continuity_counter_ = -1;
+    caption_probe_.ResetPacket();
+    caption_history_.clear();
     if (pes_buffer_) {
       pes_buffer_->setRange(0, 0);
     }
@@ -346,6 +352,8 @@ class TSParser::Stream {
  private:
   TSParser* parser_;
   bool is_subtitle_ = false;
+  CeaServiceProbe caption_probe_;
+  std::deque<std::shared_ptr<MediaFrame>> caption_history_;
   std::map<unsigned, std::shared_ptr<PacketSource>> captions_;
   unsigned elementary_pid_;
   unsigned stream_type_;
@@ -511,32 +519,22 @@ class TSParser::Stream {
         : stream_type_ == STREAMTYPE_H265 ? CodecId::AVE_CODEC_ID_HEVC
                                           : CodecId::AVE_CODEC_ID_NONE;
     auto bytes = ExtractCeaCaptions({video.data(), video.size()}, codec);
-    for (size_t i = 0; i + 2 < bytes.size(); i += 3) {
-      const auto type = bytes[i] & 3U;
-      const unsigned first = bytes[i + 1] & 127U;
-      const unsigned second = bytes[i + 2] & 127U;
-      unsigned service = 0;
-      if (type <= 1 && first >= 0x10 && first <= 0x1f && second >= 0x20) {
-        service = type * 2 + ((first & 8) != 0 ? 2 : 1);
-      } else if (type == 3 && (bytes[i + 2] & 31) != 0) {
-        const auto id = bytes[i + 2] >> 5;
-        if (id > 0 && id < 7) {
-          service = 0x100U + static_cast<unsigned>(id);
-        }
+    for (const auto& service : caption_probe_.Parse(bytes)) {
+      auto format = MediaMeta::CreatePtr(MediaType::SUBTITLE,
+                                         MediaMeta::FormatType::kTrack);
+      format->SetMime(service.digital ? "text/cea-708" : "text/cea-608")
+          .SetCodec(service.digital ? CodecId::AVE_CODEC_ID_EIA_708
+                                    : CodecId::AVE_CODEC_ID_EIA_608);
+      auto& description = format->track_info()->description;
+      description.id = service.number;
+      description.title =
+          (service.digital ? "SERVICE" : "CC") + std::to_string(service.number);
+      auto source = std::make_shared<PacketSource>(format);
+      for (const auto& packet : caption_history_) {
+        source->QueueAccessUnit(packet);
       }
-      if (service != 0 && !captions_.contains(service)) {
-        const bool digital = service >= 0x100;
-        auto format = MediaMeta::CreatePtr(MediaType::SUBTITLE,
-                                           MediaMeta::FormatType::kTrack);
-        format->SetMime(digital ? "text/cea-708" : "text/cea-608")
-            .SetCodec(digital ? CodecId::AVE_CODEC_ID_EIA_708
-                              : CodecId::AVE_CODEC_ID_EIA_608);
-        auto& description = format->track_info()->description;
-        description.id = service & 255;
-        description.title =
-            (digital ? "SERVICE" : "CC") + std::to_string(*description.id);
-        captions_[service] = std::make_shared<PacketSource>(format);
-      }
+      captions_.emplace(service.number + (service.digital ? 256U : 0U),
+                        std::move(source));
     }
     bool has_data = false;
     for (size_t i = 0; i + 2 < bytes.size(); i += 3) {
@@ -545,10 +543,15 @@ class TSParser::Stream {
         break;
       }
     }
-    if (has_data && !captions_.empty()) {
+    if (has_data) {
       auto frame = MediaFrame::CreateSharedAsCopy(bytes.data(), bytes.size(),
                                                   MediaType::SUBTITLE);
       frame->meta()->SetPts(pts);
+      caption_history_.push_back(frame);
+      constexpr size_t kCeaProbeHistory = 128;
+      if (caption_history_.size() > kCeaProbeHistory) {
+        caption_history_.pop_front();
+      }
       for (const auto& [service, source] : captions_) {
         status_t result = OK;
         if (source->GetAvailableBufferCount(&result) >= 4096) {

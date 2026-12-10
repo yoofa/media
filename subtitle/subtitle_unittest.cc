@@ -189,6 +189,21 @@ TEST(CeaCaptionTest, PopOnAndClearOnSelected608Channel) {
   EXPECT_TRUE(caption.At(2000).cues.empty());
 }
 
+TEST(CeaCaptionTest, DiscoversAllServicesInACompleteDtvccPacket) {
+  CeaServiceProbe probe;
+  const std::array<uint8_t, 3> start{0xff, 4, 0x21};
+  const std::array<uint8_t, 9> data{0xfe, 'a', 0xe1, 0xfe, 9, 'b', 0xfe, 0, 0};
+  EXPECT_TRUE(probe.Parse(start).empty());
+  EXPECT_EQ(probe.Parse(data),
+            (std::vector<CeaService>{{.digital = true, .number = 1},
+                                     {.digital = true, .number = 9}}));
+  EXPECT_TRUE(probe.Parse(start).empty());
+  probe.ResetPacket();
+  EXPECT_TRUE(probe.Parse(data).empty());
+  EXPECT_TRUE(probe.Parse(start).empty());
+  EXPECT_TRUE(probe.Parse(data).empty());
+}
+
 TEST(CeaCaptionTest, Reassembles708PacketAndFiltersService) {
   constexpr std::array<uint8_t, 18> kText{0xff, 6,  0x2a, 0xfe, 0x98, 0x20,
                                           0xfe, 40, 100,  0xfe, 0x01, 20,
