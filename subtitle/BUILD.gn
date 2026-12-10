@@ -4,6 +4,8 @@ ave_library("subtitle") {
   sources = [
     "ass_subtitle.cc",
     "ass_subtitle.h",
+    "cea_caption.cc",
+    "cea_caption.h",
     "pgs.cc",
     "pgs.h",
     "subtitle.cc",
@@ -14,6 +16,7 @@ ave_library("subtitle") {
   ]
   deps = [
     "//base:byte_utils",
+    "//media/foundation/h264:h264_common",
     "//third_party/libass",
     "//third_party/libxml",
   ]

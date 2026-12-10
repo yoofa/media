@@ -1,3 +1,5 @@
+#include "cea_caption.h"
+
 #include "subtitle.h"
 #include "vobsub.h"
 
@@ -113,6 +115,52 @@ TEST(SubtitlePgsTest, PublishesSplitDisplayAtCompositionTime) {
   ASSERT_TRUE(cues);
   EXPECT_TRUE(cues->empty());
 }
+TEST(CeaCaptionTest, ExtractsOnlyValidA53Triplets) {
+  constexpr std::array<uint8_t, 24> kSei{
+      0,   0, 1,    6,    4,    17,   0xb5, 0,    0x31, 'G',  'A',  '9',
+      '4', 3, 0x42, 0xff, 0xfc, 0x94, 0x20, 0xf9, 0x80, 0x80, 0xff, 0x80};
+  EXPECT_EQ(ExtractH264Captions(kSei),
+            (std::vector<uint8_t>{0xfc, 0x94, 0x20}));
+  EXPECT_TRUE(ExtractH264Captions(std::span(kSei).first(19)).empty());
+}
+
+TEST(CeaCaptionTest, PopOnAndClearOnSelected608Channel) {
+  CeaCaption caption(false, 1);
+  constexpr std::array<uint8_t, 9> kPopOn{0xfc, 0x94, 0x20, 0xfc, 0xc8,
+                                          0xe9, 0xfc, 0x94, 0x2f};
+  EXPECT_FALSE(caption.AddPacket(0, std::span(kPopOn).first(6)));
+  ASSERT_TRUE(caption.AddPacket(1000, std::span(kPopOn).last(3)));
+  EXPECT_TRUE(caption.At(999).cues.empty());
+  const auto screen = caption.At(1000);
+  ASSERT_EQ(screen.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(screen.cues[0]->content), "Hi");
+  constexpr std::array<uint8_t, 6> kRepeatedEoc{0xfc, 0x80, 0x80,
+                                                0xfc, 0x94, 0x2f};
+  EXPECT_FALSE(caption.AddPacket(1500, kRepeatedEoc));
+  EXPECT_EQ(caption.At(1500).cues.size(), 1U);
+  constexpr std::array<uint8_t, 3> kErase{0xfc, 0x94, 0x2c};
+  EXPECT_TRUE(caption.AddPacket(2000, kErase));
+  EXPECT_TRUE(caption.At(2000).cues.empty());
+}
+
+TEST(CeaCaptionTest, Reassembles708PacketAndFiltersService) {
+  constexpr std::array<uint8_t, 18> kText{0xff, 6,  0x2a, 0xfe, 0x98, 0x20,
+                                          0xfe, 40, 100,  0xfe, 0x01, 20,
+                                          0xfe, 0,  'O',  0xfe, 'K',  0};
+  CeaCaption caption(true, 1);
+  CeaCaption other(true, 2);
+  EXPECT_FALSE(caption.AddPacket(1000, std::span(kText).first(6)));
+  EXPECT_TRUE(caption.At(1000).cues.empty());
+  ASSERT_TRUE(caption.AddPacket(2000, std::span(kText).subspan(6)));
+  EXPECT_FALSE(other.AddPacket(2000, kText));
+  const auto window = caption.At(2000);
+  ASSERT_EQ(window.cues.size(), 1U);
+  EXPECT_EQ(std::get<std::string>(window.cues[0]->content), "OK");
+  constexpr std::array<uint8_t, 6> kHide{0xff, 0x42, 0x22, 0xfe, 0x8a, 1};
+  EXPECT_TRUE(caption.AddPacket(3000, kHide));
+  EXPECT_TRUE(caption.At(3000).cues.empty());
+}
+
 TEST(SubtitleTimelineTest, ReadsWebVttCueIdsAndPlainText) {
   const auto timeline = ParseWebVtt(
       "WEBVTT\r\n\r\nNOTE ignored\r\nmetadata\r\n\r\n"

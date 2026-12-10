@@ -550,6 +550,7 @@ enum class CodecId : uint32_t {
   AVE_CODEC_ID_HDMV_TEXT_SUBTITLE,
   AVE_CODEC_ID_TTML,
   AVE_CODEC_ID_ARIB_CAPTION,
+  AVE_CODEC_ID_EIA_708,
   AVE_CODEC_ID_LAST_SUBTITLE,  // dummy
 
   /* other specific kind of codecs (generally used for attachments) */
