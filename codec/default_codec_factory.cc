@@ -38,12 +38,27 @@ bool DefaultCodecFactory::SupportsTunnel(const CodecConfig& config) {
 
 std::shared_ptr<Codec> DefaultCodecFactory::CreateCodec(
     const CodecConfig& config) {
+  if (config.tunnel_audio_session_id != 0) {
+    return hardware_factory_->CreateCodec(config);
+  }
+
+  const auto mime = config.GetMime();
+  const bool is_audio = mime.empty()
+                            ? (config.info.media_type == MediaType::AUDIO ||
+                               (config.format && config.format->stream_type() ==
+                                                     MediaType::AUDIO))
+                            : mime.starts_with("audio/");
+  if (is_audio) {
+    if (auto codec = software_factory_->CreateCodec(config)) {
+      return codec;
+    }
+    return hardware_factory_->CreateCodec(config);
+  }
+
   if (auto codec = hardware_factory_->CreateCodec(config)) {
     return codec;
   }
-  return config.tunnel_audio_session_id == 0
-             ? software_factory_->CreateCodec(config)
-             : nullptr;
+  return software_factory_->CreateCodec(config);
 }
 
 }  // namespace media
