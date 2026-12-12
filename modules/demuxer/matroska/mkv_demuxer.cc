@@ -509,6 +509,17 @@ status_t MkvDemuxer::Init() {
             } else if (codec_str == "A_FLAC") {
               codec_id = media::CodecId::AVE_CODEC_ID_FLAC;
               mime = "audio/flac";
+            } else if (codec_str == "A_AC3") {
+              codec_id = media::CodecId::AVE_CODEC_ID_AC3;
+            } else if (codec_str == "A_EAC3") {
+              codec_id = media::CodecId::AVE_CODEC_ID_EAC3;
+            } else if (codec_str == "A_TRUEHD") {
+              codec_id = media::CodecId::AVE_CODEC_ID_TRUEHD;
+            } else if (codec_str == "A_DTS") {
+              codec_id = media::CodecId::AVE_CODEC_ID_DTS;
+            }
+            if (mime.empty() && codec_id != media::CodecId::AVE_CODEC_ID_NONE) {
+              mime = media::CodecIdToMime(codec_id);
             }
 
             auto meta =

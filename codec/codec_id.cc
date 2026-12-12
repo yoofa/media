@@ -116,6 +116,12 @@ CodecId MimeToCodecId(const char* mime) {
   if (!strncasecmp(MEDIA_MIMETYPE_AUDIO_EAC3, mime, strlen(mime))) {
     return CodecId::AVE_CODEC_ID_EAC3;
   }
+  if (!strcasecmp(MEDIA_MIMETYPE_AUDIO_DOLBY_TRUEHD, mime)) {
+    return CodecId::AVE_CODEC_ID_TRUEHD;
+  }
+  if (!strcasecmp(MEDIA_MIMETYPE_AUDIO_DTS, mime)) {
+    return CodecId::AVE_CODEC_ID_DTS;
+  }
   //   if (!strncasecmp(MEDIA_MIMETYPE_AUDIO_EAC3_JOC, mime, strlen(mime))) {
   //     return CodecId::AVE_CODEC_ID_EAC3_JOC;
   //   }
@@ -195,6 +201,10 @@ const char* CodecIdToMime(CodecId codec_id) {
       return MEDIA_MIMETYPE_AUDIO_AC3;
     case CodecId::AVE_CODEC_ID_EAC3:
       return MEDIA_MIMETYPE_AUDIO_EAC3;
+    case CodecId::AVE_CODEC_ID_TRUEHD:
+      return MEDIA_MIMETYPE_AUDIO_DOLBY_TRUEHD;
+    case CodecId::AVE_CODEC_ID_DTS:
+      return MEDIA_MIMETYPE_AUDIO_DTS;
     case CodecId::AVE_CODEC_ID_ALAC:
       return MEDIA_MIMETYPE_AUDIO_ALAC;
     case CodecId::AVE_CODEC_ID_WMAV1:

@@ -106,6 +106,12 @@ CodecId ConvertToAVECodecId(AVCodecID ffmpeg_codec_id) {
     case AV_CODEC_ID_EAC3: {
       return CodecId::AVE_CODEC_ID_EAC3;
     }
+    case AV_CODEC_ID_TRUEHD: {
+      return CodecId::AVE_CODEC_ID_TRUEHD;
+    }
+    case AV_CODEC_ID_DTS: {
+      return CodecId::AVE_CODEC_ID_DTS;
+    }
 
       /* subtitle codecs */
 
@@ -167,6 +173,12 @@ AVCodecID ConvertToFFmpegCodecId(CodecId codec_id) {
     }
     case CodecId::AVE_CODEC_ID_EAC3: {
       return AV_CODEC_ID_EAC3;
+    }
+    case CodecId::AVE_CODEC_ID_TRUEHD: {
+      return AV_CODEC_ID_TRUEHD;
+    }
+    case CodecId::AVE_CODEC_ID_DTS: {
+      return AV_CODEC_ID_DTS;
     }
 
     // subtitle codecs
