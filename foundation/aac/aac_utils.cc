@@ -64,7 +64,7 @@ status_t ParseADTSHeader(const uint8_t* data, size_t size, ADTSHeader* header) {
   //   CCC: frame_length (bits 2-0)
   //   BBBBB: buffer_fullness (bits 10-6)
   header->frame_length =
-      ((data[3] & 0x03) << 11) | (data[4] << 3) | ((data[5] >> 5) & 0x07);
+      ((data[3] & 0x07) << 11) | (data[4] << 3) | ((data[5] >> 5) & 0x07);
 
   if (header->frame_length < 7) {
     AVE_LOG(LS_ERROR) << "Invalid ADTS frame length: " << header->frame_length;

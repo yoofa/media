@@ -232,6 +232,7 @@ status_t FramingQueue::ParseAACFrame() {
   ADTSHeader header{};
   if (ParseADTSHeader(frameStart, frameSize, &header) == OK) {
     frame->meta()->SetSampleRate(GetSamplingRate(header.sampling_freq_index));
+    frame->audio_info()->has_adts_header = true;
   }
 
   frames_.push(frame);

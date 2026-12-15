@@ -67,6 +67,9 @@ static constexpr size_t kMaxCsdSize =
 
 /*******************************************************/
 struct AudioSampleInfo {
+  // The compressed payload includes an ADTS header.
+  bool has_adts_header = false;
+
   CodecId codec_id = CodecId::AVE_CODEC_ID_NONE;
   int64_t sample_rate_hz = -1;
   ChannelLayout channel_layout = CHANNEL_LAYOUT_NONE;

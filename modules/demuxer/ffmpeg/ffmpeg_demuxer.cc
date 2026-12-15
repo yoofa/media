@@ -17,6 +17,7 @@
 #include "base/hexdump.h"
 #include "base/logging.h"
 
+#include "media/foundation/aac/aac_utils.h"
 #include "media/foundation/media_meta.h"
 #include "media/foundation/media_source.h"
 #include "media/modules/ffmpeg/ffmpeg_utils.h"
@@ -463,6 +464,17 @@ status_t FFmpegDemuxer::ReadAnAvPacket(size_t index) {
         auto packet = media::ffmpeg_utils::CreateMediaFrameFromAVPacket(&pkt);
         // append track info to packet
         AppendTrackInfoToPacket(packet, track.meta);
+        if (track.meta->codec() == CodecId::AVE_CODEC_ID_AAC) {
+          const std::string_view container(av_format_context_->iformat->name);
+          if (container == "aac" || container == "mpegts" ||
+              container == "mpeg") {
+            ADTSHeader header{};
+            packet->audio_info()->has_adts_header =
+                ParseADTSHeader(packet->data(), packet->size(), &header) ==
+                    OK &&
+                header.frame_length == packet->size();
+          }
+        }
         track.EnqueuePacket(packet);
       }
     }

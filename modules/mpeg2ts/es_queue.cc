@@ -937,7 +937,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitAAC() {
   size_t offset = 0;
   while (offset + 7 <= size) {
     if ((data[offset] == 0xFF) && ((data[offset + 1] & 0xF6) == 0xF0)) {
-      size_t frame_length = ((data[offset + 3] & 0x03) << 11) |
+      size_t frame_length = ((data[offset + 3] & 0x07) << 11) |
                             (data[offset + 4] << 3) |
                             ((data[offset + 5] & 0xE0) >> 5);
 
@@ -996,6 +996,7 @@ std::shared_ptr<MediaFrame> ESQueue::DequeueAccessUnitAAC() {
 
       format_->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
       access_unit->meta()->SetMime(MEDIA_MIMETYPE_AUDIO_AAC);
+      access_unit->audio_info()->has_adts_header = true;
 
       format_->SetSampleRate(sample_rate);
       access_unit->meta()->SetSampleRate(sample_rate);

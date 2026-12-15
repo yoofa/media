@@ -13,6 +13,7 @@ ave_library("ffmpeg_demuxer_factory") {
     "//base:checks",
     "//base:logging",
     "//base:utils",
+    "//media/foundation:aac_util",
     "//media/modules/ffmpeg:ffmpeg_utils",
     "//third_party/ffmpeg",
   ]
