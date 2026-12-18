@@ -381,8 +381,10 @@ std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
                                               off64_t file_size) {
   std::vector<uint8_t> bytes;
   // The reference count is a 16-bit field. Each reference occupies 12 bytes.
-  if (box.data_size() < 24 || box.data_size() > 32 + 12 * 65535 ||
-      !ReadPayload(source, box, bytes)) {
+  if (box.offset < 0 || box.offset > file_size ||
+      box.size > file_size - box.offset || box.header_size < 0 ||
+      box.size < box.header_size || box.data_size() < 24 ||
+      box.data_size() > 32 + 12 * 65535 || !ReadPayload(source, box, bytes)) {
     return {};
   }
   BoxWords reader(bytes);
@@ -404,9 +406,11 @@ std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
     return {};
   }
   off64_t offset = box.offset + box.size;
-  if (skip != 0 || !reader.ReadUInt32(&count) || !count || count > 65535) {
+  if (std::cmp_greater(skip, file_size - offset) ||
+      !reader.ReadUInt32(&count) || !count || count > 65535) {
     return {};
   }
+  offset += static_cast<off64_t>(skip);
   std::vector<SegmentBoundary> index;
   for (uint32_t i = 0; i < count; ++i) {
     uint32_t size = 0, duration = 0, sap = 0;
@@ -421,9 +425,6 @@ std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
                      .time_us = TicksToUs(static_cast<int64_t>(time), scale)});
     time += duration;
     offset += size;
-  }
-  if (offset != file_size) {
-    return {};
   }
   index.push_back({.offset = offset,
                    .time_us = TicksToUs(static_cast<int64_t>(time), scale)});

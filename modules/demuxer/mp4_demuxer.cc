@@ -246,7 +246,9 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
         }
         auto boundaries = isobmff::ReadSegmentIndex(data_source_.get(), header,
                                                     video.id, end_offset);
-        if (boundaries.empty()) {
+        if (boundaries.empty() ||
+            boundaries.front().offset != header.offset + header.size ||
+            boundaries.back().offset != end_offset) {
           break;
         }
         segments_ = std::make_unique<SegmentIndex>();

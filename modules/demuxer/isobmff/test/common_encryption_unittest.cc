@@ -4,6 +4,7 @@
 #include <cstring>
 #include <utility>
 #include "../box_types.h"
+#include "../fragmented_mp4_parser.h"
 #include "media/foundation/media_errors.h"
 #include "test/gtest.h"
 
@@ -38,6 +39,29 @@ class AuxiliaryData final : public DataSourceBase {
   Protection protection{.scheme = FourCC('c', 'e', 'n', 'c'),
                         .tenc = {.iv_size = 8}};
 };
+
+TEST(SegmentIndexTest, HonorsFirstOffsetAndTrailingBoxes) {
+  AuxiliaryData source;
+  source.bytes.fill(0);
+  const BoxHeader box{.size = 44, .header_size = 8};
+  source.bytes[15] = 1;     // reference_ID
+  source.bytes[19] = 10;    // timescale
+  source.bytes[23] = 5;     // earliest_presentation_time
+  source.bytes[27] = 8;     // first_offset
+  source.bytes[31] = 1;     // reference_count
+  source.bytes[35] = 12;    // referenced_size
+  source.bytes[39] = 10;    // subsegment_duration
+  source.bytes[40] = 0x90;  // type 1 SAP
+  const auto bounds = ReadSegmentIndex(&source, box, 1, 72);
+  ASSERT_EQ(bounds.size(), 2U);
+  EXPECT_EQ(bounds.front().offset, 52);
+  EXPECT_EQ(bounds.back().offset, 64);
+  EXPECT_EQ(bounds.front().time_us, 500000);
+  EXPECT_EQ(bounds.back().time_us, 1500000);
+  EXPECT_TRUE(ReadSegmentIndex(&source, box, 1, 63).empty());
+  source.bytes[27] = 29;
+  EXPECT_TRUE(ReadSegmentIndex(&source, box, 1, 72).empty());
+}
 
 TEST(CommonEncryptionTest, CollectsDistinctPsshAcrossManyPeriods) {
   AuxiliaryData source;

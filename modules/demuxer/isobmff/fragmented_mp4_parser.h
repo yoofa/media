@@ -51,6 +51,7 @@ struct SegmentBoundary {
 };
 
 // Flat, independently seekable references followed by the exclusive end.
+// A DASH subsegment index may cover only part of the file.
 std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
                                               const BoxHeader& box,
                                               uint32_t track_id,
