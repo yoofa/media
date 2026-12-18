@@ -26,6 +26,8 @@ struct MovieTrack {
   uint32_t id = 0;
   uint32_t timescale = 0;
   int64_t duration_us = 0;
+  // Media start of a single normal-rate edit in an initialization segment.
+  int64_t edit_start_us = 0;
   media::MediaType media_type = media::MediaType::UNKNOWN;
 };
 

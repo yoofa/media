@@ -175,10 +175,42 @@ std::string MovieParser::ReadBoxText(off64_t offset, off64_t size) {
   return text;
 }
 
+// A single edit can remove the initial composition delay of reordered
+// pictures. Empty edits, rate changes and spliced timelines need a full map.
+uint64_t EditStart(DataSourceBase* source, const BoxHeader& edits) {
+  BoxHeader list{};
+  if (edits.data_size() < 8 ||
+      ReadBoxHeader(source, edits.data_offset(), &list) != OK ||
+      list.type != FOURCC_elst || list.size > edits.data_size()) {
+    return 0;
+  }
+  const auto pos = list.data_offset();
+  uint32_t version = 0, count = 0, rate = 0;
+  if (list.data_size() < 20 || !source->GetUInt32(pos, &version) ||
+      !source->GetUInt32(pos + 4, &count) || count != 1) {
+    return 0;
+  }
+  if (version == 0) {
+    uint32_t start = 0;
+    if (source->GetUInt32(pos + 12, &start) && start <= INT32_MAX &&
+        source->GetUInt32(pos + 16, &rate) && rate == 0x10000) {
+      return start;
+    }
+  } else if (version == 0x01000000 && list.data_size() >= 28) {
+    uint64_t start = 0;
+    if (source->GetUInt64(pos + 16, &start) && start <= INT64_MAX / 1000000 &&
+        source->GetUInt32(pos + 24, &rate) && rate == 0x10000) {
+      return start;
+    }
+  }
+  return 0;
+}
+
 status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
   AVE_LOG(LS_VERBOSE) << "ParseTrak offset=" << offset << " size=" << size;
 
   TrakParseContext ctx;
+  uint64_t edit_start = 0;
   if (read_sample_tables_) {
     ctx.track.sample_table = std::make_unique<SampleTable>(data_source_);
   }
@@ -204,6 +236,9 @@ status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
                                    &ctx.track.id)) {
         return ERROR_MALFORMED;
       }
+    } else if (!read_sample_tables_ && header.type == FOURCC_edts &&
+               header.size <= end - pos) {
+      edit_start = EditStart(data_source_, header);
     } else if (header.type == FOURCC_udta && header.size <= end - pos) {
       const auto udta_end = header.offset + header.size;
       for (auto child_pos = header.data_offset(); child_pos < udta_end;) {
@@ -244,6 +279,8 @@ status_t MovieParser::ParseTrak(off64_t offset, off64_t size) {
     return OK;
   }
 
+  ctx.track.edit_start_us =
+      static_cast<int64_t>(edit_start * 1000000 / ctx.track.timescale);
   auto& description = ctx.track.meta->track_info()->description;
   ctx.description.codec_tag = std::move(description.codec_tag);
   if (ctx.track.id != 0) {
