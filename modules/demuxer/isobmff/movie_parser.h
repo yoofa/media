@@ -19,6 +19,8 @@
 namespace ave::isobmff {
 
 struct MovieTrack {
+  Protection protection;
+  std::vector<SampleCrypto> encryption;
   std::shared_ptr<media::MediaMeta> meta;
   std::unique_ptr<SampleTable> sample_table;
   uint32_t id = 0;

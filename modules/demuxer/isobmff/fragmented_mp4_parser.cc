@@ -162,26 +162,33 @@ status_t IndexRun(DataSourceBase* source,
   return OK;
 }
 
-status_t IndexTrackFragment(DataSourceBase* source,
-                            const BoxHeader& traf,
-                            off64_t moof_offset,
-                            off64_t file_size,
-                            off64_t& implicit_base,
-                            std::map<uint32_t, FragmentTrack>& tracks) {
+status_t IndexTrackFragment(
+    DataSourceBase* source,
+    const BoxHeader& traf,
+    off64_t moof_offset,
+    off64_t file_size,
+    off64_t& implicit_base,
+    std::map<uint32_t, FragmentTrack>& tracks,
+    std::vector<std::shared_ptr<media::DrmInitData>>& affected) {
   BoxHeader tfhd{}, tfdt{};
+  EncryptionBoxes boxes{.fragment = true};
   std::vector<BoxHeader> runs;
-  const status_t err = VisitChildren(source, traf, [&](const BoxHeader& box) {
-    if (box.type == FOURCC_tfhd) {
-      tfhd = box;
-    }
-    if (box.type == FOURCC_tfdt) {
-      tfdt = box;
-    }
-    if (box.type == FOURCC_trun) {
-      runs.push_back(box);
-    }
-    return OK;
-  });
+  const status_t err =
+      VisitChildren(source, traf, [&](const BoxHeader& box) -> status_t {
+        if (!boxes.Add(source, box)) {
+          return status_t{ERROR_MALFORMED};
+        }
+        if (box.type == FOURCC_tfhd) {
+          tfhd = box;
+        }
+        if (box.type == FOURCC_tfdt) {
+          tfdt = box;
+        }
+        if (box.type == FOURCC_trun) {
+          runs.push_back(box);
+        }
+        return OK;
+      });
   if (err != OK) {
     return err;
   }
@@ -197,6 +204,10 @@ status_t IndexTrackFragment(DataSourceBase* source,
     return ERROR_MALFORMED;
   }
   auto& track = tracks[id];
+  if (track.drm) {
+    affected.push_back(track.drm);
+  }
+  const size_t first = track.samples.size();
   uint64_t base = (flags & 0x020000) ? moof_offset : implicit_base;
   uint32_t description = track.description;
   uint32_t duration = track.duration;
@@ -210,7 +221,8 @@ status_t IndexTrackFragment(DataSourceBase* source,
       std::cmp_greater(base, file_size)) {
     return ERROR_MALFORMED;
   }
-  if (track.timescale != 0 && description != 1) {
+  const bool clear = description == 2 && track.protection.has_clear_alternate;
+  if (track.timescale != 0 && description != 1 && !clear) {
     return ERROR_UNSUPPORTED;
   }
 
@@ -239,16 +251,49 @@ status_t IndexTrackFragment(DataSourceBase* source,
   auto offset = static_cast<off64_t>(base);
   off64_t data_end = 0;
   for (const BoxHeader& run : runs) {
+    const auto previous = track.samples.size();
     const status_t run_result =
         IndexRun(source, run, file_size, static_cast<off64_t>(base), duration,
                  size, sample_flags, offset, decode_time, track);
     if (run_result != OK) {
       return run_result;
     }
+    if (!boxes.senc.size && boxes.saio.size) {
+      boxes.group_samples.push_back(
+          static_cast<uint32_t>(track.samples.size() - previous));
+    }
     data_end = std::max(data_end, offset);
   }
   if (data_end > 0) {
     implicit_base = data_end;
+  }
+  std::vector<SampleCrypto> encryption;
+  // Some FFmpeg muxers repeat all previous senc records in each traf.
+  // Accept a cumulative table only if the entire prefix matches our index.
+  const auto& senc = boxes.senc;
+  uint32_t records = 0;
+  if (senc.data_size() >= 8 &&
+      !source->GetUInt32(senc.data_offset() + 4, &records)) {
+    return ERROR_IO;
+  }
+  const size_t begin = records == track.samples.size() ? 0 : first;
+  Protection unprotected;
+  const auto result = ReadEncryption(source, boxes, static_cast<off64_t>(base),
+                                     clear ? unprotected : track.protection,
+                                     track.samples.size() - begin, encryption);
+  if (result != OK) {
+    return result;
+  }
+  for (size_t i = 0; i < encryption.size(); ++i) {
+    auto& crypto = track.samples[begin + i].crypto;
+    if (begin + i < first) {
+      if (static_cast<bool>(crypto) != static_cast<bool>(encryption[i]) ||
+          (crypto && *crypto != *encryption[i])) {
+        return ERROR_MALFORMED;
+      }
+    } else {
+      crypto = std::move(encryption[i]);
+    }
   }
   track.next_decode_time = decode_time;
   return OK;
@@ -284,12 +329,31 @@ status_t IndexMovieFragment(DataSourceBase* source,
                             off64_t file_size,
                             std::map<uint32_t, FragmentTrack>& tracks) {
   off64_t implicit_base = moof.offset;
-  return VisitChildren(source, moof, [&](const BoxHeader& box) -> status_t {
-    return box.type == FOURCC_traf
-               ? IndexTrackFragment(source, box, moof.offset, file_size,
-                                    implicit_base, tracks)
-               : OK;
-  });
+  std::vector<BoxHeader> pssh;
+  std::vector<std::shared_ptr<media::DrmInitData>> affected;
+  const auto result =
+      VisitChildren(source, moof, [&](const BoxHeader& box) -> status_t {
+        if (box.type == FourCC('p', 's', 's', 'h')) {
+          pssh.push_back(box);
+        }
+        if (box.type != FOURCC_traf) {
+          return OK;
+        }
+        return IndexTrackFragment(source, box, moof.offset, file_size,
+                                  implicit_base, tracks, affected);
+      });
+  if (result != OK) {
+    return result;
+  }
+  for (const auto& drm : affected) {
+    for (const auto& box : pssh) {
+      const auto err = ReadPssh(source, box, drm->schemes);
+      if (err != OK) {
+        return err;
+      }
+    }
+  }
+  return OK;
 }
 
 status_t ValidateFragmentSamples(

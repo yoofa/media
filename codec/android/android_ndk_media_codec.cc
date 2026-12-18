@@ -764,6 +764,13 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
   nal_length_size_ = 0;
   tunneled_ = false;
   const bool request_tunnel = config->tunnel_audio_session_id > 0;
+  crypto_ = config->crypto;
+  if (crypto_ && (!crypto_->GetMediaCrypto() ||
+                  (media_type_ == MediaType::VIDEO &&
+                   (!config->video_render ||
+                    !config->video_render->android_native_window())))) {
+    return ERROR_DRM_INSUFFICIENT_OUTPUT_PROTECTION;
+  }
   if (request_tunnel && (is_encoder_ || media_type_ != MediaType::VIDEO ||
                          !config->video_render ||
                          !config->video_render->android_native_window())) {
@@ -840,7 +847,7 @@ status_t AndroidNdkMediaCodec::ConfigureCurrent(
   media_status_t status = AMediaCodec_configure(
       android_media_codec_, ndk_format,
       surface,  // ANativeWindow* for surface mode (nullptr = buffer mode)
-      nullptr,  // crypto
+      crypto_ ? crypto_->GetMediaCrypto() : nullptr,
       is_encoder_ ? AMEDIACODEC_CONFIGURE_FLAG_ENCODE : 0);
 
   if (status == AMEDIA_OK && request_tunnel) {
@@ -1278,6 +1285,14 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
     flags = AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
   }
 
+  const auto encryption = input_buffer->format() && size
+                              ? input_buffer->format()->crypto_info()
+                              : nullptr;
+  if (encryption && (!crypto_ || !encryption->MatchesSize(size) ||
+                     (nal_length_size_ != 0 && nal_length_size_ != 4) ||
+                     mime_ == MEDIA_MIMETYPE_AUDIO_VORBIS)) {
+    return ERROR_DRM_DECRYPT;
+  }
   if (!is_encoder_ && mime_ == MEDIA_MIMETYPE_AUDIO_VORBIS && size > 0) {
     // Android Vorbis decoders read a native-order valid sample count suffix.
     constexpr int32_t kUnknownValidSamples = -1;
@@ -1296,17 +1311,34 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
   if (nal_length_size_ == 4 && size >= 4 && input_buffer->data()) {
     auto* p = static_cast<uint8_t*>(input_buffer->data());
     size_t pos = 0;
+    size_t sub = 0;
+    size_t start = 0;
     while (pos + 4 <= size) {
+      if (encryption) {
+        const auto& ranges = encryption->subsamples;
+        while (sub < ranges.size() &&
+               start + ranges[sub].clear_bytes + ranges[sub].encrypted_bytes <=
+                   pos) {
+          start += ranges[sub].clear_bytes + ranges[sub].encrypted_bytes;
+          ++sub;
+        }
+        if (sub == ranges.size() || pos + 4 > start + ranges[sub].clear_bytes) {
+          return ERROR_DRM_DECRYPT;
+        }
+      }
       uint32_t nal_size = (static_cast<uint32_t>(p[pos]) << 24) |
                           (static_cast<uint32_t>(p[pos + 1]) << 16) |
                           (static_cast<uint32_t>(p[pos + 2]) << 8) |
                           static_cast<uint32_t>(p[pos + 3]);
+      if (encryption && nal_size > size - pos - 4) {
+        return ERROR_MALFORMED;
+      }
       // Replace length with Annex B start code
       p[pos] = 0x00;
       p[pos + 1] = 0x00;
       p[pos + 2] = 0x00;
       p[pos + 3] = 0x01;
-      pos += 4 + nal_size;
+      pos += size_t{4} + nal_size;
     }
     // Log first few bytes after conversion to confirm Annex B start code
     AVE_LOG(LS_VERBOSE) << stream_tag << " QueueInputBuffer: index=" << index
@@ -1322,9 +1354,52 @@ status_t AndroidNdkMediaCodec::QueueInputBuffer(size_t index) {
                       << ", pts=" << pts << ", flags=" << flags;
 
 #if defined(__ANDROID__)
-  DumpDebugVideoInput(media_type_, mime_, input_buffer->data(), size, flags);
+  if (!crypto_) {
+    DumpDebugVideoInput(media_type_, mime_, input_buffer->data(), size, flags);
+  }
 #endif
 
+  if (encryption) {
+    std::vector<size_t> clear, encrypted;
+    for (const auto& part : encryption->subsamples) {
+      clear.push_back(part.clear_bytes);
+      encrypted.push_back(part.encrypted_bytes);
+    }
+    auto kid = encryption->kid;
+    auto iv = encryption->iv;
+    if (clear.size() > INT_MAX) {
+      return BAD_VALUE;
+    }
+    const auto mode = encryption->mode == CryptoInfo::Mode::kAesCbc
+                          ? AMEDIACODECRYPTOINFO_MODE_AES_CBC
+                          : AMEDIACODECRYPTOINFO_MODE_AES_CTR;
+    std::unique_ptr<AMediaCodecCryptoInfo,
+                    decltype(&AMediaCodecCryptoInfo_delete)>
+        info(AMediaCodecCryptoInfo_new(static_cast<int>(clear.size()),
+                                       kid.data(), iv.data(), mode,
+                                       clear.data(), encrypted.data()),
+             AMediaCodecCryptoInfo_delete);
+    if (!info) {
+      return NO_MEMORY;
+    }
+    if (encryption->encrypt_blocks || encryption->skip_blocks) {
+      if (__builtin_available(android 24, *)) {
+        cryptoinfo_pattern_t pattern{
+            .encryptBlocks = encryption->encrypt_blocks,
+            .skipBlocks = encryption->skip_blocks};
+        AMediaCodecCryptoInfo_setPattern(info.get(), &pattern);
+      } else {
+        return ERROR_UNSUPPORTED;
+      }
+    }
+    const auto result = AMediaCodec_queueSecureInputBuffer(
+        android_media_codec_, index, static_cast<off_t>(offset), info.get(),
+        pts, flags);
+    if (result == AMEDIA_DRM_NEED_KEY || result == AMEDIA_DRM_LICENSE_EXPIRED) {
+      return ERROR_DRM_KEY_NOT_LOADED;
+    }
+    return result == AMEDIA_OK ? status_t{OK} : ERROR_DRM_DECRYPT;
+  }
   media_status_t ret = AMediaCodec_queueInputBuffer(android_media_codec_, index,
                                                     static_cast<off_t>(offset),
                                                     size, pts, flags);

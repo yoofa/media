@@ -103,6 +103,7 @@ ave_library("hevc_util") {
 
 ave_library("media_meta") {
   sources = [
+    "drm_info.h",
     "media_meta.cc",
     "media_meta.h",
   ]

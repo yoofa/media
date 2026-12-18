@@ -5,6 +5,8 @@ ave_library("isobmff") {
     "box_reader.cc",
     "box_reader.h",
     "box_types.h",
+    "common_encryption.cc",
+    "common_encryption.h",
     "fragmented_mp4_parser.cc",
     "fragmented_mp4_parser.h",
     "movie_parser.cc",
@@ -27,5 +29,14 @@ ave_library("isobmff") {
     "//media/foundation:aac_util",
     "//media/foundation:esds",
     "//media/foundation:media_mimes",
+  ]
+}
+
+ave_source_set("common_encryption_tests") {
+  testonly = true
+  sources = [ "test/common_encryption_unittest.cc" ]
+  deps = [
+    ":isobmff",
+    "//test:test_support",
   ]
 }

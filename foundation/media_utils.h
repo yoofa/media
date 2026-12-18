@@ -10,6 +10,7 @@
 
 #include <sys/types.h>
 
+#include <memory>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "../audio/channel_layout.h"
 #include "../codec/codec_id.h"
 #include "color_space.h"
+#include "drm_info.h"
 #include "pixel_format.h"
 
 namespace ave {
@@ -124,6 +126,9 @@ struct OtherSampleInfo {
 };
 
 struct MediaSampleInfo {
+  std::shared_ptr<const CryptoInfo> crypto;
+  // Retain this segment's initialization data across asynchronous prefetch.
+  std::shared_ptr<const DrmInitData> drm;
   explicit MediaSampleInfo(MediaType type) : sample_type(type) {
     if (sample_type == MediaType::AUDIO) {
       sample_info = AudioSampleInfo();
@@ -205,6 +210,7 @@ struct TrackDescription {
 };
 
 struct MediaTrackInfo {
+  std::shared_ptr<const DrmInitData> drm;
   explicit MediaTrackInfo(MediaType type) : track_type(type) {
     if (track_type == MediaType::AUDIO) {
       track_info = AudioTrackInfo();

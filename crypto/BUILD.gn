@@ -1,0 +1,22 @@
+import("//base/build/ave.gni")
+
+ave_library("crypto") {
+  sources = [
+    "crypto.h",
+    "drm_session.cc",
+    "drm_session.h",
+  ]
+  deps = [
+    "//base:task_util",
+    "//media/foundation:media_meta",
+  ]
+  if (is_android) {
+    sources += [ "android_drm_session.cc" ]
+    deps += [
+      "//base/android:jvm",
+      "//media/android:generated_media_jni",
+      "//third_party/jni_zero",
+    ]
+    libs = [ "mediandk" ]
+  }
+}

@@ -1,19 +1,28 @@
-/*
- * crypto.h
- * Copyright (C) 2024 youfa <vsyfar@gmail.com>
- *
- * Distributed under terms of the GPLv2 license.
- */
+#ifndef AVE_MEDIA_CRYPTO_H_
+#define AVE_MEDIA_CRYPTO_H_
 
-#ifndef CRYPTO_H
-#define CRYPTO_H
+#include <memory>
+#include <string>
+#include "base/errors.h"
+#include "media/foundation/drm_info.h"
+#ifdef __ANDROID__
+struct AMediaCrypto;
+#endif
 
-namespace ave {
-namespace media {
-
-class Crypto {};
-
-}  // namespace media
-}  // namespace ave
-
-#endif /* !CRYPTO_H */
+namespace ave::media {
+class Crypto {
+ public:
+  virtual ~Crypto() = default;
+  // WOULD_BLOCK holds the sample until a session notification.
+  virtual status_t EnsureKey(const CryptoInfo&,
+                             const std::shared_ptr<const DrmInitData>&,
+                             bool rejected) {
+    return rejected ? status_t{INVALID_OPERATION} : status_t{OK};
+  }
+  virtual bool RequiresSecureDecoder(const std::string& mime) const = 0;
+#ifdef __ANDROID__
+  virtual AMediaCrypto* GetMediaCrypto() const = 0;
+#endif
+};
+}  // namespace ave::media
+#endif

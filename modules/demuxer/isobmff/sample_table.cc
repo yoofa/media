@@ -164,6 +164,25 @@ status_t SampleTable::SetSampleToChunkParams(off64_t data_offset,
   return OK;
 }
 
+std::vector<uint32_t> SampleTable::SamplesPerChunk() const {
+  std::vector<uint32_t> counts;
+  if (num_chunk_offsets_ > num_samples_ || num_samples_ > 2'000'000) {
+    return counts;
+  }
+  for (size_t i = 0; i < stsc_entries_.size(); ++i) {
+    const auto& entry = stsc_entries_[i];
+    const auto end = i + 1 == stsc_entries_.size()
+                         ? num_chunk_offsets_
+                         : stsc_entries_[i + 1].first_chunk;
+    if (entry.first_chunk != counts.size() || end <= entry.first_chunk ||
+        end > num_chunk_offsets_) {
+      return {};
+    }
+    counts.resize(end, entry.samples_per_chunk);
+  }
+  return counts;
+}
+
 // ---------- stsz / stz2 (sample sizes) ----------
 
 status_t SampleTable::SetSampleSizeParams(off64_t data_offset,

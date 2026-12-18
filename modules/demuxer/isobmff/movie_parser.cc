@@ -93,6 +93,7 @@ status_t MovieParser::ParseMoov(off64_t offset,
                                 std::map<uint32_t, FragmentTrack>& fragments) {
   AVE_LOG(LS_VERBOSE) << "ParseMoov offset=" << offset << " size=" << size;
 
+  std::vector<media::DrmInitData::SchemeData> schemes;
   off64_t end = offset + size;
   off64_t pos = offset;
 
@@ -104,6 +105,12 @@ status_t MovieParser::ParseMoov(off64_t offset,
     }
 
     switch (header.type) {
+      case FourCC('p', 's', 's', 'h'):
+        if (header.size > end - pos ||
+            ReadPssh(data_source_, header, schemes) != OK) {
+          return ERROR_MALFORMED;
+        }
+        break;
       case FOURCC_trak:
         err = ParseTrak(header.data_offset(), header.data_size());
         if (err != OK) {
@@ -134,10 +141,18 @@ status_t MovieParser::ParseMoov(off64_t offset,
   }
 
   for (const auto& track : tracks_) {
+    std::shared_ptr<media::DrmInitData> drm;
+    if (track.protection.scheme) {
+      drm = std::make_shared<media::DrmInitData>(
+          schemes, track.protection.tenc.defaults.kid);
+      track.meta->track_info()->drm = drm;
+    }
     if (track.id == 0) {
       continue;
     }
     auto& fragment = fragments[track.id];
+    fragment.protection = track.protection;
+    fragment.drm = std::move(drm);
     fragment.timescale = track.timescale;
     if (track.sample_table) {
       fragment.next_decode_time = track.sample_table->DecodeDurationTicks();
@@ -339,9 +354,10 @@ status_t MovieParser::ParseMdiaBox(off64_t offset,
           }
           if (sub.type == FOURCC_stbl) {
             err = ParseStbl(sub.data_offset(), sub.data_size(), &ctx->track);
-            if (err == OK) {
-              ctx->has_stbl = true;
+            if (err != OK) {
+              return err;
             }
+            ctx->has_stbl = true;
           }
           off64_t next = sub.offset + sub.size;
           if (next <= minf_pos) {
@@ -478,6 +494,7 @@ status_t MovieParser::ParseHdlr(off64_t offset, off64_t size, Track* track) {
 }
 
 status_t MovieParser::ParseStbl(off64_t offset, off64_t size, Track* track) {
+  EncryptionBoxes boxes;
   AVE_LOG(LS_VERBOSE) << "ParseStbl offset=" << offset << " size=" << size;
 
   off64_t end = offset + size;
@@ -504,9 +521,15 @@ status_t MovieParser::ParseStbl(off64_t offset, off64_t size, Track* track) {
     uint8_t version = 0;
     uint32_t flags = 0;
 
+    if (!boxes.Add(data_source_, header)) {
+      return ERROR_MALFORMED;
+    }
     switch (header.type) {
       case FOURCC_stsd:
         err = ParseStsd(data_offset, data_size, track);
+        if (err != OK) {
+          return err;
+        }
         break;
 
       case FOURCC_stts:
@@ -584,7 +607,13 @@ status_t MovieParser::ParseStbl(off64_t offset, off64_t size, Track* track) {
     pos = next;
   }
 
-  return OK;
+  if (track->sample_table && !boxes.senc.size && boxes.saio.size) {
+    boxes.group_samples = track->sample_table->SamplesPerChunk();
+  }
+  return ReadEncryption(
+      data_source_, boxes, 0, track->protection,
+      track->sample_table ? track->sample_table->CountSamples() : 0,
+      track->encryption);
 }
 
 status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
@@ -623,7 +652,19 @@ status_t MovieParser::ParseStsd(off64_t offset, off64_t size, Track* track) {
     return err;
   }
 
+  if (entry_header.size > remaining) {
+    return ERROR_MALFORMED;
+  }
   uint32_t entry_type = entry_header.type;
+  if (entry_type == FourCC('e', 'n', 'c', 'v') ||
+      entry_type == FourCC('e', 'n', 'c', 'a')) {
+    err = ReadProtection(data_source_,
+                         entry_count > 1 ? remaining - entry_header.size : 0,
+                         entry_header, entry_type, track->protection);
+    if (err != OK) {
+      return err;
+    }
+  }
 
   switch (entry_type) {
     case FOURCC_tx3g:
@@ -1153,6 +1194,20 @@ status_t ReadIndexedSample(DataSourceBase* source,
   frame->meta()->SetDts(base::Timestamp::Micros(sample.dts_us));
   frame->meta()->SetDuration(base::TimeDelta::Micros(sample.duration_us));
   frame->meta()->SetCodec(format.codec());
+  if (sample.crypto) {
+    frame->meta()->sample_info()->drm = format.drm_init_data();
+    if (sample.crypto->subsamples.empty()) {
+      auto full = std::make_shared<media::CryptoInfo>(*sample.crypto);
+      full->subsamples.push_back(
+          {.clear_bytes = 0, .encrypted_bytes = sample.size});
+      frame->meta()->sample_info()->crypto = std::move(full);
+    } else {
+      if (!sample.crypto->MatchesSize(sample.size)) {
+        return ERROR_MALFORMED;
+      }
+      frame->meta()->sample_info()->crypto = sample.crypto;
+    }
+  }
   return OK;
 }
 

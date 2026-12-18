@@ -19,6 +19,9 @@
 namespace ave::isobmff {
 
 struct FragmentTrack {
+  Protection protection;
+  // Only file indexing appends fragment PSSH before publishing the format.
+  std::shared_ptr<media::DrmInitData> drm;
   uint32_t timescale = 0;
   uint32_t description = 1;
   uint32_t duration = 0;

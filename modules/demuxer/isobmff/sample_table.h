@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <vector>
+#include "common_encryption.h"
 
 #include "base/data_source/data_source_base.h"
 #include "base/errors.h"
@@ -26,7 +27,8 @@ struct SampleInfo {
   int64_t pts_us;       // Presentation timestamp in microseconds
   int64_t dts_us;       // Decode timestamp in microseconds
   int64_t duration_us;  // Duration in microseconds
-  bool is_sync;         // Is this a sync (key) sample?
+  SampleCrypto crypto;
+  bool is_sync;  // Is this a sync (key) sample?
 };
 
 // Parses and provides random access to ISO BMFF sample tables.
@@ -52,6 +54,7 @@ class SampleTable {
   void SetTimescale(uint32_t timescale) { timescale_ = timescale; }
   uint32_t timescale() const { return timescale_; }
 
+  std::vector<uint32_t> SamplesPerChunk() const;
   uint32_t CountSamples() const { return num_samples_; }
 
   // Decode time at the end of the regular sample table, in track ticks.

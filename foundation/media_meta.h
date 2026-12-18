@@ -40,6 +40,14 @@ class MediaMeta {
                      FormatType format_type = FormatType::kSample);
   virtual ~MediaMeta() = default;
 
+  std::shared_ptr<const DrmInitData> drm_init_data() const {
+    const auto* track = std::get_if<MediaTrackInfo>(&info_);
+    return track ? track->drm : nullptr;
+  }
+  std::shared_ptr<const CryptoInfo> crypto_info() const {
+    const auto* sample = std::get_if<MediaSampleInfo>(&info_);
+    return sample ? sample->crypto : nullptr;
+  }
   MediaTrackInfo* track_info();
   MediaSampleInfo* sample_info();
 

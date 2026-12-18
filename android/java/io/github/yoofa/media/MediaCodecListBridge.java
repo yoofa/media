@@ -4,18 +4,41 @@ package io.github.yoofa.media;
 
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.media.MediaCrypto;
+import android.media.MediaCryptoException;
 import android.media.MediaFormat;
 import android.os.Build;
 
 import org.jni_zero.CalledByNative;
 import org.jni_zero.JniType;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.UUID;
 
 public final class MediaCodecListBridge {
     private static final MediaCodecList CODEC_LIST = new MediaCodecList(MediaCodecList.ALL_CODECS);
 
     private MediaCodecListBridge() {}
+
+    @CalledByNative
+    private static boolean requiresSecureDecoder(
+            @JniType("std::vector<uint8_t>") byte[] scheme,
+            @JniType("std::vector<uint8_t>") byte[] session,
+            @JniType("std::string") String mime) {
+        ByteBuffer bytes = ByteBuffer.wrap(scheme);
+        try {
+            MediaCrypto crypto =
+                    new MediaCrypto(new UUID(bytes.getLong(), bytes.getLong()), session);
+            try {
+                return crypto.requiresSecureDecoderComponent(mime);
+            } finally {
+                crypto.release();
+            }
+        } catch (MediaCryptoException | RuntimeException e) {
+            return true;
+        }
+    }
 
     @CalledByNative
     private static @JniType("std::vector<std::string>") String[] findMatchingCodecs(

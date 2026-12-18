@@ -53,6 +53,9 @@ std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodec(
   if (config.tunnel_audio_session_id > 0 && !CanUseTunnel(config)) {
     return nullptr;
   }
+  if (config.crypto && (!config.info.name.empty() || config.info.is_encoder)) {
+    return nullptr;
+  }
   if (!config.info.name.empty()) {
     auto codec = std::make_shared<AndroidNdkMediaCodec>(
         config.info.name.c_str(), AndroidNdkMediaCodec::kCreatedByName,
@@ -64,7 +67,7 @@ std::shared_ptr<Codec> AndroidNdkMediaCodecFactory::CreateCodec(
   }
   const auto& list = AndroidMediaCodecList::GetInstance();
   if (!list.IsAvailable()) {
-    if (config.tunnel_audio_session_id > 0) {
+    if (config.crypto || config.tunnel_audio_session_id > 0) {
       return nullptr;
     }
     auto codec = std::make_shared<AndroidNdkMediaCodec>(

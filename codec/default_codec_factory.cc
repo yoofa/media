@@ -38,7 +38,7 @@ bool DefaultCodecFactory::SupportsTunnel(const CodecConfig& config) {
 
 std::shared_ptr<Codec> DefaultCodecFactory::CreateCodec(
     const CodecConfig& config) {
-  if (config.tunnel_audio_session_id != 0) {
+  if (config.crypto || config.tunnel_audio_session_id != 0) {
     return hardware_factory_->CreateCodec(config);
   }
 

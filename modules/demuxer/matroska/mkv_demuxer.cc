@@ -191,6 +191,111 @@ using libmatroska::KaxVideoWhitePointChromaY;
 namespace ave {
 namespace media {
 
+namespace {
+bool ReadWebmEncryption(const KaxTrackEntry& entry, MediaMeta& meta) {
+  using libebml::FindChild;
+  const auto* encodings = FindChild<libmatroska::KaxContentEncodings>(entry);
+  if (!encodings) {
+    return true;
+  }
+  const auto* encoding = FindChild<libmatroska::KaxContentEncoding>(*encodings);
+  if (!encoding) {
+    return false;
+  }
+  const auto* encryption =
+      FindChild<libmatroska::KaxContentEncryption>(*encoding);
+  const auto* type = FindChild<libmatroska::KaxContentEncodingType>(*encoding);
+  if (!encryption) {
+    return encodings->ListSize() == 1 && (!type || type->GetValue() == 0);
+  }
+  const auto* scope =
+      FindChild<libmatroska::KaxContentEncodingScope>(*encoding);
+  const auto* algo = FindChild<libmatroska::KaxContentEncAlgo>(*encryption);
+  const auto* aes =
+      FindChild<libmatroska::KaxContentEncAESSettings>(*encryption);
+  const auto* mode =
+      aes ? FindChild<libmatroska::KaxAESSettingsCipherMode>(*aes) : nullptr;
+  const auto* key = FindChild<libmatroska::KaxContentEncKeyID>(*encryption);
+  auto init = std::make_shared<DrmInitData>();
+  if (encodings->ListSize() != 1 || !type || type->GetValue() != 1 ||
+      (scope && scope->GetValue() != 1) || !algo || algo->GetValue() != 5 ||
+      !mode || mode->GetValue() != 1 || !key || !key->GetBuffer() ||
+      key->GetSize() != init->default_kid.size() ||
+      (meta.stream_type() != MediaType::VIDEO &&
+       meta.stream_type() != MediaType::AUDIO)) {
+    return false;
+  }
+  auto& kid = init->default_kid;
+  std::copy_n(key->GetBuffer(), kid.size(), kid.begin());
+  // Widevine takes the raw WebM key ID instead of an ISO BMFF PSSH box.
+  init->schemes.push_back({.uuid = kWidevineUuid,
+                           .data = {kid.begin(), kid.end()},
+                           .mime = meta.stream_type() == MediaType::VIDEO
+                                       ? "video/webm"
+                                       : "audio/webm"});
+  meta.track_info()->drm = std::move(init);
+  return true;
+}
+
+// The signal byte is present even on clear lead frames. Partition offsets
+// are relative to the payload and alternate between clear and encrypted.
+bool ReadWebmFrame(std::span<const uint8_t>& payload,
+                   const DrmUuid& kid,
+                   std::shared_ptr<const CryptoInfo>& crypto) {
+  if (payload.size() < 2) {
+    return false;
+  }
+  const auto flags = payload.front();
+  payload = payload.subspan(1);
+  if (!flags) {
+    return true;
+  }
+  if ((flags != 1 && flags != 3) || payload.size() <= 8) {
+    return false;
+  }
+  auto info = std::make_shared<CryptoInfo>();
+  info->kid = kid;
+  std::copy_n(payload.begin(), 8, info->iv.begin());
+  payload = payload.subspan(8);
+  if (flags == 1) {
+    info->subsamples.push_back(
+        {.clear_bytes = 0,
+         .encrypted_bytes = static_cast<uint32_t>(payload.size())});
+  } else {
+    // A zero count describes a single clear region (e.g. short AV1 frames).
+    const size_t count = payload.front();
+    if (payload.size() <= 1 + count * 4) {
+      return false;
+    }
+    auto offsets = payload.subspan(1, count * 4);
+    payload = payload.subspan(1 + count * 4);
+    uint32_t previous = 0;
+    for (size_t i = 0; i <= count; ++i) {
+      auto end = static_cast<uint32_t>(payload.size());
+      if (i < count) {
+        end = 0;
+        for (auto byte : offsets.first<4>()) {
+          end = (end << 8) | byte;
+        }
+        offsets = offsets.subspan(4);
+      }
+      if (end < previous || end > payload.size()) {
+        return false;
+      }
+      if (i % 2 == 0) {
+        info->subsamples.push_back(
+            {.clear_bytes = end - previous, .encrypted_bytes = 0});
+      } else {
+        info->subsamples.back().encrypted_bytes = end - previous;
+      }
+      previous = end;
+    }
+  }
+  crypto = std::move(info);
+  return true;
+}
+}  // namespace
+
 class DataSourceIOCallback : public libebml::IOCallback {
  public:
   explicit DataSourceIOCallback(std::shared_ptr<DataSource> source)
@@ -559,6 +664,11 @@ status_t MkvDemuxer::Init() {
             }
             meta->SetStreamType(media_type);
             meta->SetCodec(codec_id);
+
+            if (!ReadWebmEncryption(*entry, *meta)) {
+              delete child;
+              return media::ERROR_UNSUPPORTED;
+            }
 
             // Codec private data
             auto* private_el = static_cast<KaxCodecPrivate*>(
@@ -1162,6 +1272,15 @@ void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
       size = static_cast<uint32_t>(payload.size());
       data = reinterpret_cast<const uint8_t*>(payload.data());
     }
+    std::shared_ptr<const CryptoInfo> crypto;
+    if (const auto& drm = track->meta->track_info()->drm) {
+      std::span payload(data, size);
+      if (!ReadWebmFrame(payload, drm->default_kid, crypto)) {
+        continue;
+      }
+      data = payload.data();
+      size = static_cast<uint32_t>(payload.size());
+    }
     std::shared_ptr<MediaFrame> frame =
         MediaFrame::CreateShared(size, track->type);
     if (!frame) {
@@ -1175,6 +1294,7 @@ void MkvDemuxer::EnqueueFramesFromBlock(KaxInternalBlock& block,
     frame->meta()->SetDts(base::Timestamp::Micros(frame_pts_ns / 1000));
     frame->meta()->SetDuration(
         base::TimeDelta::Micros(frame_duration_ns / 1000));
+    frame->meta()->sample_info()->crypto = std::move(crypto);
     frame->meta()->SetCodec(track->meta->codec());
     frame->meta()->SetStreamType(track->type);
 

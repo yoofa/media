@@ -412,6 +412,12 @@ status_t FFmpegDemuxer::ReadAnAvPacket(size_t index) {
       return media::ERROR_END_OF_STREAM;
     }
 
+    // The fallback path does not translate FFmpeg encryption side data.
+    // Never submit ciphertext as a clear access unit.
+    if (av_packet_get_side_data(&pkt, AV_PKT_DATA_ENCRYPTION_INFO, nullptr)) {
+      av_packet_unref(&pkt);
+      return media::ERROR_DRM_CANNOT_HANDLE;
+    }
     AVE_DCHECK_GE(pkt.stream_index, 0);
     AVE_DCHECK_LT(static_cast<size_t>(pkt.stream_index), tracks_.size());
 

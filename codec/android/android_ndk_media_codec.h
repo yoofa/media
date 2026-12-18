@@ -94,6 +94,7 @@ class AndroidNdkMediaCodec : public Codec {
   };
 
   std::mutex mutex_;
+  std::shared_ptr<Crypto> crypto_;
   AMediaCodec* android_media_codec_ = nullptr;
   CodecCallback* callback_ = nullptr;
   bool is_encoder_ = false;

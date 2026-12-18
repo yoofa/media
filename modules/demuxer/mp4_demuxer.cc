@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 #include <utility>
 
 #include "base/ave_config.h"
@@ -259,6 +260,16 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
   if (err != OK) {
     return err;
   }
+  // Audio and video may use different keys in the shared session. Include
+  // only keys referenced by encrypted samples, not a placeholder tenc KID.
+  std::set<DrmUuid> keys;
+  for (const auto& description : movie.tracks) {
+    for (const auto& crypto : description.encryption) {
+      if (crypto && keys.insert(crypto->kid).second && keys.size() > 4096) {
+        return ERROR_UNSUPPORTED;
+      }
+    }
+  }
   for (auto& description : movie.tracks) {
     Track track{.movie = std::move(description)};
     auto fragment = movie.fragment_defaults.find(track.movie.id);
@@ -266,6 +277,10 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
       track.fragment_samples = std::move(fragment->second.samples);
     }
     for (const auto& sample : track.fragment_samples) {
+      if (sample.crypto && keys.insert(sample.crypto->kid).second &&
+          keys.size() > 4096) {
+        return ERROR_UNSUPPORTED;
+      }
       track.movie.duration_us =
           std::max(track.movie.duration_us, sample.pts_us + sample.duration_us);
     }
@@ -274,6 +289,13 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
           base::TimeDelta::Micros(track.movie.duration_us));
     }
     tracks_.push_back(std::move(track));
+  }
+
+  for (auto& [id, fragment] : movie.fragment_defaults) {
+    if (fragment.drm && !keys.empty() &&
+        (keys.size() > 1 || *keys.begin() != fragment.drm->default_kid)) {
+      fragment.drm->key_ids.assign(keys.begin(), keys.end());
+    }
   }
   return OK;
 }
@@ -367,6 +389,9 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
         track.movie.sample_table->GetSampleInfo(track.current_sample, &info);
     if (err != OK) {
       return err;
+    }
+    if (!track.movie.encryption.empty()) {
+      info.crypto = track.movie.encryption[track.current_sample];
     }
   } else {
     const size_t fragment_sample = track.current_sample - classic_count;

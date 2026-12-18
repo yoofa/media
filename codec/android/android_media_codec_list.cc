@@ -50,7 +50,11 @@ FormatKeys GetFormatKeys(const CodecConfig& config, std::string_view mime) {
     }
   };
   if (!config.info.is_encoder) {
-    keys.emplace_back("feature-secure-playback", 0);
+    keys.emplace_back(
+        "feature-secure-playback",
+        config.crypto && config.crypto->RequiresSecureDecoder(std::string(mime))
+            ? 1
+            : 0);
     keys.emplace_back("feature-tunneled-playback",
                       config.tunnel_audio_session_id > 0 ? 1 : 0);
   }
