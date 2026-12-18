@@ -14,6 +14,7 @@
 
 #include "base/ave_config.h"
 #include "base/logging.h"
+#include "base/time_utils.h"
 #include "base/units/time_delta.h"
 #include "isobmff/box_reader.h"
 #include "isobmff/box_types.h"
@@ -121,7 +122,8 @@ status_t Mp4Demuxer::Init() {
     return ERROR_IO;
   }
 
-  AVE_LOG(LS_VERBOSE) << "Mp4Demuxer::Init file_size=" << file_size;
+  AVE_LOG(LS_INFO) << "Mp4Demuxer::Init parsing boxes file_size=" << file_size;
+  const auto start_ms = base::TimeMillis();
 
   status_t err = ParseBoxes(file_size);
   if (err != OK) {
@@ -149,7 +151,8 @@ status_t Mp4Demuxer::Init() {
 
   initialized_ = true;
   AVE_LOG(LS_INFO) << "Mp4Demuxer::Init done, " << tracks_.size()
-                   << " tracks, duration=" << max_duration_us / 1000 << "ms";
+                   << " tracks, duration=" << max_duration_us / 1000 << "ms"
+                   << " parse_ms=" << base::TimeMillis() - start_ms;
   return OK;
 }
 
@@ -187,6 +190,7 @@ std::shared_ptr<MediaSource> Mp4Demuxer::GetTrack(size_t track_index) {
 status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
   isobmff::Movie movie;
   std::vector<BoxHeader> media_data;
+  size_t fragment_count = 0;
   off64_t offset = 0;
   while (offset < end_offset) {
     BoxHeader header{};
@@ -229,6 +233,11 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
         if (movie.tracks.empty()) {
           return ERROR_MALFORMED;
         }
+        if (++fragment_count == 1) {
+          AVE_LOG(LS_INFO)
+              << "Mp4Demuxer: indexing all fragments first_moof_offset="
+              << offset;
+        }
         err = isobmff::IndexMovieFragment(data_source_.get(), header,
                                           end_offset, movie.fragment_defaults);
         if (err != OK) {
@@ -255,6 +264,10 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
     offset = next;
   }
 
+  if (fragment_count != 0) {
+    AVE_LOG(LS_INFO) << "Mp4Demuxer: fragment scan complete fragments="
+                     << fragment_count << " end_offset=" << offset;
+  }
   const status_t err =
       isobmff::ValidateFragmentSamples(movie.fragment_defaults, media_data);
   if (err != OK) {
