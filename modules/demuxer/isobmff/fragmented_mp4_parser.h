@@ -48,14 +48,16 @@ status_t ValidateFragmentSamples(
 struct SegmentBoundary {
   off64_t offset;
   int64_t time_us;
+  bool nested = false;
 };
 
-// Flat, independently seekable references followed by the exclusive end.
-// A DASH subsegment index may cover only part of the file.
+// Direct media references or, when requested, child indexes followed by the
+// exclusive end. A DASH subsegment index may cover only part of the file.
 std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
                                               const BoxHeader& box,
                                               uint32_t track_id,
-                                              off64_t file_size);
+                                              off64_t file_size,
+                                              bool allow_nested = false);
 
 // Keep offsets relative to the original source for absolute tfhd/saio offsets.
 status_t IndexMediaSegment(DataSourceBase* source,

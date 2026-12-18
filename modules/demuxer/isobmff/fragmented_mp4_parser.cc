@@ -378,7 +378,8 @@ status_t ValidateFragmentSamples(
 std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
                                               const BoxHeader& box,
                                               uint32_t track_id,
-                                              off64_t file_size) {
+                                              off64_t file_size,
+                                              bool allow_nested) {
   std::vector<uint8_t> bytes;
   // The reference count is a 16-bit field. Each reference occupies 12 bytes.
   if (box.offset < 0 || box.offset > file_size ||
@@ -414,15 +415,20 @@ std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
   std::vector<SegmentBoundary> index;
   for (uint32_t i = 0; i < count; ++i) {
     uint32_t size = 0, duration = 0, sap = 0;
-    // Require a direct byte range beginning with a type 1 sync sample.
-    if (!reader.ReadUInt32(&size) || size < 8 || size >= 0x80000000U ||
-        size > file_size - offset || !reader.ReadUInt32(&duration) ||
-        !duration || !reader.ReadUInt32(&sap) || sap != 0x90000000U ||
+    if (!reader.ReadUInt32(&size)) {
+      return {};
+    }
+    const bool nested = (size & 0x80000000U) != 0;
+    size &= 0x7fffffffU;
+    if ((nested && !allow_nested) || size < 8 || size > file_size - offset ||
+        !reader.ReadUInt32(&duration) || !duration ||
+        !reader.ReadUInt32(&sap) || (!nested && sap != 0x90000000U) ||
         time > uint64_t{INT64_MAX} / 1000000 - duration) {
       return {};
     }
     index.push_back({.offset = offset,
-                     .time_us = TicksToUs(static_cast<int64_t>(time), scale)});
+                     .time_us = TicksToUs(static_cast<int64_t>(time), scale),
+                     .nested = nested});
     time += duration;
     offset += size;
   }

@@ -59,6 +59,13 @@ TEST(SegmentIndexTest, HonorsFirstOffsetAndTrailingBoxes) {
   EXPECT_EQ(bounds.front().time_us, 500000);
   EXPECT_EQ(bounds.back().time_us, 1500000);
   EXPECT_TRUE(ReadSegmentIndex(&source, box, 1, 63).empty());
+  source.bytes[32] = 0x80;
+  EXPECT_TRUE(ReadSegmentIndex(&source, box, 1, 72).empty());
+  const auto indirect = ReadSegmentIndex(&source, box, 1, 72, true);
+  ASSERT_EQ(indirect.size(), 2U);
+  EXPECT_TRUE(indirect.front().nested);
+  EXPECT_EQ(indirect.back().offset, 64);
+  source.bytes[32] = 0;
   source.bytes[27] = 29;
   EXPECT_TRUE(ReadSegmentIndex(&source, box, 1, 72).empty());
 }
