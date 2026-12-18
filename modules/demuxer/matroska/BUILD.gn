@@ -6,10 +6,22 @@ source_set("matroska") {
     "mkv_demuxer.h",
   ]
 
-  public_deps = [ "../:demuxer_interface" ]
+  public_deps = [
+    ":matroska_reader",
+    "../:demuxer_interface",
+  ]
+  deps = [ "//media/foundation:media_mimes" ]
+}
+
+source_set("matroska_reader") {
+  sources = [
+    "matroska_reader.cc",
+    "matroska_reader.h",
+  ]
   deps = [
     "//base:ave_config",
     "//base:logging",
+    "//base/data_source:data_source_base",
     "//media/audio:audio_channel_layout",
     "//media/codec:codec_id",
     "//media/foundation:color_space",

@@ -8,45 +8,13 @@
 #ifndef DEMUXER_MATROSKA_MKV_DEMUXER_H_
 #define DEMUXER_MATROSKA_MKV_DEMUXER_H_
 
-#include <list>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <vector>
-
 #include "../demuxer.h"
-#include "base/data_source/data_source.h"
-#include "media/foundation/media_frame.h"
-#include "media/foundation/media_meta.h"
-#include "media/foundation/media_source.h"
+#include "matroska_reader.h"
 
-// Forward declarations for Ebml/Matroska elements
-namespace libebml {
-class IOCallback;
-class EbmlStream;
-class EbmlElement;
-}  // namespace libebml
-
-namespace libmatroska {
-class KaxSegment;
-class KaxInternalBlock;
-class KaxCues;
-class KaxCluster;
-}  // namespace libmatroska
-
-namespace ave {
-namespace media {
-
-using ave::base::DataSource;
-using ave::media::MediaFrame;
-using ave::media::MediaMeta;
-using ave::media::MediaSource;
-using ave::media::MediaType;
-
-class MkvDemuxer;
+namespace ave::media {
 
 struct MkvSource : public MediaSource {
-  MkvSource(MkvDemuxer* demuxer,
+  MkvSource(MatroskaReader* reader,
             size_t track_index,
             std::shared_ptr<MediaMeta> format);
   ~MkvSource() override = default;
@@ -58,7 +26,7 @@ struct MkvSource : public MediaSource {
                 const ReadOptions* options) override;
 
  private:
-  MkvDemuxer* demuxer_;
+  MatroskaReader* reader_;
   size_t track_index_;
   std::shared_ptr<MediaMeta> format_;
   bool started_ = false;
@@ -86,68 +54,8 @@ class MkvDemuxer : public Demuxer {
   status_t Init();
 
  private:
-  friend struct MkvSource;
-
-  struct MkvTrack {
-    uint32_t track_num = 0;
-    size_t track_index = 0;
-    std::shared_ptr<MediaMeta> meta;
-    MediaType type = MediaType::UNKNOWN;
-    std::list<std::shared_ptr<MediaFrame>> packet_queue;
-    uint64_t default_duration_ns = 0;
-    std::shared_ptr<MkvSource> source;
-  };
-
-  struct MkvCue {
-    uint64_t time_us = 0;
-    uint64_t file_pos = 0;
-  };
-
-  status_t ReadFrame(size_t track_index,
-                     std::shared_ptr<MediaFrame>& frame,
-                     const MediaSource::ReadOptions* options);
-
-  status_t ReadNextBlock(uint64_t pgs_scan_end = 0);
-  void EnqueueFramesFromBlock(libmatroska::KaxInternalBlock& block,
-                              uint64_t duration_scale_units = 0,
-                              bool pgs_only = false);
-  void ParseCues(libmatroska::KaxCues* cues);
-  void LoadSeekCues();
-  // Matroska CueRelativePosition is relative to the cluster payload.
-  struct SubtitleIndexEntry {
-    int64_t start_us, end_us;
-    uint64_t cluster, relative;
-    uint32_t track;
-  };
-  void RestoreIndexedSubtitles(uint64_t cluster, int64_t position_us);
-  void RestoreUnindexedPgs(uint64_t cluster, int64_t position_us);
-  void ResetClusterCursor(uint64_t offset);
-  std::vector<SubtitleIndexEntry> subtitle_index_;
-  MkvTrack* FindTrackByNumber(uint32_t track_num);
-
-  std::shared_ptr<MediaMeta> source_format_;
-  std::vector<MkvTrack> tracks_;
-  std::vector<MkvCue> cues_;
-
-  std::unique_ptr<libebml::IOCallback> io_callback_;
-  std::unique_ptr<libebml::EbmlStream> stream_;
-  libmatroska::KaxSegment* segment_ = nullptr;
-
-  uint64_t timecode_scale_ = 1000000;  // default to 1ms in nanoseconds
-  int64_t duration_us_ = -1;
-  uint64_t first_cluster_offset_ = 0;
-  uint64_t cues_offset_ = 0;
-
-  // Sequential parsing state
-  int upper_level_ = 0;
-  libebml::EbmlElement* current_element_ = nullptr;
-  libmatroska::KaxCluster* current_cluster_ = nullptr;
-
-  std::mutex mutex_;
-  const bool en_debug_log_;
+  MatroskaReader reader_;
+  std::vector<std::shared_ptr<MediaSource>> sources_;
 };
-
-}  // namespace media
-}  // namespace ave
-
-#endif  // DEMUXER_MATROSKA_MKV_DEMUXER_H_
+}  // namespace ave::media
+#endif
