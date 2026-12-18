@@ -375,21 +375,77 @@ status_t ValidateFragmentSamples(
   return OK;
 }
 
+std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
+                                              const BoxHeader& box,
+                                              uint32_t track_id,
+                                              off64_t file_size) {
+  std::vector<uint8_t> bytes;
+  // The reference count is a 16-bit field. Each reference occupies 12 bytes.
+  if (box.data_size() < 24 || box.data_size() > 32 + 12 * 65535 ||
+      !ReadPayload(source, box, bytes)) {
+    return {};
+  }
+  BoxWords reader(bytes);
+  uint32_t version = 0, id = 0, scale = 0, count = 0;
+  if (!reader.ReadUInt32(&version) || !reader.ReadUInt32(&id) ||
+      id != track_id || !reader.ReadUInt32(&scale) || !scale) {
+    return {};
+  }
+  uint64_t time = 0, skip = 0;
+  if (version == 0) {
+    uint32_t start = 0, first = 0;
+    if (!reader.ReadUInt32(&start) || !reader.ReadUInt32(&first)) {
+      return {};
+    }
+    time = start;
+    skip = first;
+  } else if (version != 0x01000000 || !reader.ReadUInt64(&time) ||
+             !reader.ReadUInt64(&skip)) {
+    return {};
+  }
+  off64_t offset = box.offset + box.size;
+  if (skip != 0 || !reader.ReadUInt32(&count) || !count || count > 65535) {
+    return {};
+  }
+  std::vector<SegmentBoundary> index;
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t size = 0, duration = 0, sap = 0;
+    // Require a direct byte range beginning with a type 1 sync sample.
+    if (!reader.ReadUInt32(&size) || size < 8 || size >= 0x80000000U ||
+        size > file_size - offset || !reader.ReadUInt32(&duration) ||
+        !duration || !reader.ReadUInt32(&sap) || sap != 0x90000000U ||
+        time > uint64_t{INT64_MAX} / 1000000 - duration) {
+      return {};
+    }
+    index.push_back({.offset = offset,
+                     .time_us = TicksToUs(static_cast<int64_t>(time), scale)});
+    time += duration;
+    offset += size;
+  }
+  if (offset != file_size) {
+    return {};
+  }
+  index.push_back({.offset = offset,
+                   .time_us = TicksToUs(static_cast<int64_t>(time), scale)});
+  return index;
+}
+
 status_t IndexMediaSegment(DataSourceBase* source,
-                           std::map<uint32_t, FragmentTrack>& tracks) {
-  off64_t size = 0;
-  if (source->GetSize(&size) != OK) {
+                           std::map<uint32_t, FragmentTrack>& tracks,
+                           off64_t offset,
+                           off64_t end) {
+  if (!end && source->GetSize(&end) != OK) {
     return ERROR_IO;
   }
   std::vector<BoxHeader> media_data;
-  for (off64_t offset = 0; offset < size;) {
+  while (offset < end) {
     BoxHeader box{};
-    if (size - offset < 8 || ReadBoxHeader(source, offset, &box) != OK ||
-        box.size > size - offset) {
+    if (end - offset < 8 || ReadBoxHeader(source, offset, &box) != OK ||
+        box.size > end - offset) {
       return ERROR_MALFORMED;
     }
     if (box.type == FOURCC_moof) {
-      const status_t err = IndexMovieFragment(source, box, size, tracks);
+      const status_t err = IndexMovieFragment(source, box, end, tracks);
       if (err != OK) {
         return err;
       }

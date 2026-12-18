@@ -229,6 +229,46 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
         }
         break;
 
+      case isobmff::FourCC('s', 'i', 'd', 'x'): {
+        // Only skip the scan when the index covers the entire remaining file
+        // and the initialization segment already describes the stream.
+        if (movie.tracks.size() != 1 || fragment_count || !media_data.empty() ||
+            !(data_source_->Flags() & DataSource::kIsHTTPBasedSource)) {
+          break;
+        }
+        auto& video = movie.tracks.front();
+        auto it = movie.fragment_defaults.find(video.id);
+        if (video.media_type != MediaType::VIDEO || !video.sample_table ||
+            video.sample_table->CountSamples() ||
+            it == movie.fragment_defaults.end() ||
+            (it->second.drm && it->second.drm->schemes.empty())) {
+          break;
+        }
+        auto boundaries = isobmff::ReadSegmentIndex(data_source_.get(), header,
+                                                    video.id, end_offset);
+        if (boundaries.empty()) {
+          break;
+        }
+        segments_ = std::make_unique<SegmentIndex>();
+        segments_->boundaries = std::move(boundaries);
+        segments_->defaults = it->second;
+        // Never mutate the published DRM metadata while loading later
+        // fragments.
+        segments_->defaults.drm.reset();
+        Track track{.movie = std::move(video)};
+        if (LoadSegment(track, 0) != OK) {
+          video = std::move(track.movie);
+          segments_.reset();
+          break;
+        }
+        track.movie.duration_us = segments_->boundaries.back().time_us;
+        track.movie.meta->SetDuration(
+            base::TimeDelta::Micros(track.movie.duration_us));
+        AVE_LOG(LS_INFO) << "Mp4Demuxer: using sidx, segments="
+                         << segments_->boundaries.size() - 1;
+        tracks_.push_back(std::move(track));
+        return OK;
+      }
       case FOURCC_moof:
         if (movie.tracks.empty()) {
           return ERROR_MALFORMED;
@@ -313,6 +353,30 @@ status_t Mp4Demuxer::ParseBoxes(off64_t end_offset) {
   return OK;
 }
 
+status_t Mp4Demuxer::LoadSegment(Track& track, size_t index) {
+  const auto& bounds = segments_->boundaries;
+  if (index >= bounds.size() - 1) {
+    return ERROR_END_OF_STREAM;
+  }
+  std::map<uint32_t, isobmff::FragmentTrack> fragments;
+  auto& fragment =
+      fragments.emplace(track.movie.id, segments_->defaults).first->second;
+  const auto err = isobmff::IndexMediaSegment(data_source_.get(), fragments,
+                                              bounds[index].offset,
+                                              bounds[index + 1].offset);
+  if (err != OK) {
+    return err;
+  }
+  if (fragment.samples.empty() || !fragment.samples.front().is_sync ||
+      fragment.samples.front().pts_us != bounds[index].time_us) {
+    return ERROR_MALFORMED;
+  }
+  track.fragment_samples = std::move(fragment.samples);
+  track.current_sample = 0;
+  segments_->current = index;
+  return OK;
+}
+
 // ========== Sample Reading ==========
 
 status_t Mp4Demuxer::ReadSample(size_t track_index,
@@ -332,6 +396,21 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
     MediaSource::ReadOptions::SeekMode mode =
         MediaSource::ReadOptions::SEEK_PREVIOUS_SYNC;
     if (options->GetSeekTo(&seek_time_us, &mode)) {
+      if (segments_) {
+        const auto& bounds = segments_->boundaries;
+        const auto next =
+            std::upper_bound(bounds.begin() + 1, bounds.end() - 1, seek_time_us,
+                             [](int64_t time, const auto& boundary) {
+                               return time < boundary.time_us;
+                             });
+        const size_t index = static_cast<size_t>(next - bounds.begin() - 1);
+        if (index != segments_->current) {
+          const auto err = LoadSegment(track, index);
+          if (err != OK) {
+            return err;
+          }
+        }
+      }
       int flags = SampleTable::kFlagBefore;
       switch (mode) {
         case MediaSource::ReadOptions::SEEK_PREVIOUS_SYNC:
@@ -379,6 +458,12 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
             consider(sample.pts_us, classic_count + i);
           }
         }
+        // The next SAP also competes for NEXT_SYNC and CLOSEST_SYNC.
+        if (segments_ &&
+            segments_->current + 2 < segments_->boundaries.size()) {
+          consider(segments_->boundaries[segments_->current + 1].time_us,
+                   track.fragment_samples.size());
+        }
         if (!before && !after) {
           return ERROR_END_OF_STREAM;
         }
@@ -395,6 +480,12 @@ status_t Mp4Demuxer::ReadSample(size_t track_index,
     }
   }
 
+  if (segments_ && track.current_sample == track.fragment_samples.size()) {
+    const auto err = LoadSegment(track, segments_->current + 1);
+    if (err != OK) {
+      return err;
+    }
+  }
   SampleInfo info{};
   const size_t classic_count = track.movie.sample_table->CountSamples();
   if (track.current_sample < classic_count) {

@@ -59,6 +59,14 @@ class Mp4Demuxer : public Demuxer {
   };
 
   status_t ParseBoxes(off64_t end_offset);
+  status_t LoadSegment(Track& track, size_t index);
+
+  struct SegmentIndex {
+    std::vector<isobmff::SegmentBoundary> boundaries;
+    isobmff::FragmentTrack defaults;
+    size_t current = 0;
+  };
+  std::unique_ptr<SegmentIndex> segments_;
 
   // Read a sample for a track
   status_t ReadSample(size_t track_index,

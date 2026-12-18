@@ -45,9 +45,22 @@ status_t ValidateFragmentSamples(
     const std::map<uint32_t, FragmentTrack>& tracks,
     std::span<const BoxHeader> media_data);
 
-// Offsets for streaming segments are relative to the segment data source.
+struct SegmentBoundary {
+  off64_t offset;
+  int64_t time_us;
+};
+
+// Flat, independently seekable references followed by the exclusive end.
+std::vector<SegmentBoundary> ReadSegmentIndex(DataSourceBase* source,
+                                              const BoxHeader& box,
+                                              uint32_t track_id,
+                                              off64_t file_size);
+
+// Keep offsets relative to the original source for absolute tfhd/saio offsets.
 status_t IndexMediaSegment(DataSourceBase* source,
-                           std::map<uint32_t, FragmentTrack>& tracks);
+                           std::map<uint32_t, FragmentTrack>& tracks,
+                           off64_t offset = 0,
+                           off64_t end = 0);
 
 }  // namespace ave::isobmff
 
