@@ -64,6 +64,12 @@ public interface AudioSink {
         return android.media.AudioTrack.ERROR_INVALID_OPERATION;
     }
 
+    /** Return false if the current output cannot apply this speed without changing pitch. */
+    @CalledByNative
+    default boolean setPlaybackRate(float rate) {
+        return rate == 1f;
+    }
+
     /** Starts playback and returns whether the track entered the playing state. */
     @CalledByNative
     boolean start();

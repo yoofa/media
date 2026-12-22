@@ -54,6 +54,7 @@ class JavaAudioTrack : public AudioTrack {
                 size_t size,
                 bool blocking,
                 std::optional<int64_t> pts_ns) override;
+  status_t SetPlaybackRate(float rate) override;
   status_t Start() override;
   void Stop() override;
   void Flush() override;

@@ -276,6 +276,16 @@ ssize_t JavaAudioTrack::Write(const void* buffer,
   return static_cast<ssize_t>(total_written);
 }
 
+status_t JavaAudioTrack::SetPlaybackRate(float rate) {
+  if (!opened_ || !j_audio_sink_.obj()) {
+    return INVALID_OPERATION;
+  }
+  return media::jni::Java_AudioSink_setPlaybackRate(
+             AttachCurrentThreadIfNeeded(), j_audio_sink_, rate)
+             ? OK
+             : INVALID_OPERATION;
+}
+
 status_t JavaAudioTrack::Start() {
   if (!opened_ || !j_audio_sink_.obj()) {
     return -EINVAL;

@@ -84,6 +84,11 @@ class AudioTrack {
     return Write(buffer, size, blocking, std::nullopt);
   }
 
+  // Pitch-preserving speed multiplier. On failure leave the old rate active.
+  virtual status_t SetPlaybackRate(float rate) {
+    return rate == 1.0f ? OK : INVALID_OPERATION;
+  }
+
   virtual status_t Start() = 0;
   virtual void Stop() = 0;
   virtual void Flush() = 0;

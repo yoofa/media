@@ -52,6 +52,7 @@ public class DefaultAudioSink implements AudioSink {
 
     private int frameSize;
     private boolean isCompressed;
+    private float playbackRate = 1f;
     private long lastOutputLatencySampleNs;
     private long outputLatencyUs;
 
@@ -97,6 +98,7 @@ public class DefaultAudioSink implements AudioSink {
                         + encoding);
         close();
 
+        playbackRate = 1f;
         this.sampleRate = sampleRate;
         this.channelCount = channelCount;
         this.framesWritten = 0;
@@ -209,6 +211,27 @@ public class DefaultAudioSink implements AudioSink {
             framesWritten += written / frameSize;
         }
         return written;
+    }
+
+    @Override
+    public boolean setPlaybackRate(float rate) {
+        if (audioTrack == null || Build.VERSION.SDK_INT < 23
+                || !(rate > 0) || Float.isInfinite(rate)) return false;
+        if (rate == playbackRate) return true;
+        try {
+            audioTrack.setPlaybackParams(new android.media.PlaybackParams()
+                    .allowDefaults()
+                    .setAudioFallbackMode(android.media.PlaybackParams.AUDIO_FALLBACK_MODE_FAIL)
+                    .setPitch(1f)
+                    .setSpeed(rate));
+        } catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
+            Log.w(TAG, "AudioTrack rejected speed " + rate, e);
+            return false;
+        }
+        playbackRate = rate;
+        resetTimestampPolling();
+        Log.i(TAG, "AudioTrack speed=" + rate);
+        return true;
     }
 
     @Override
@@ -370,7 +393,7 @@ public class DefaultAudioSink implements AudioSink {
             }
             downstreamLatencyUs = Math.max(0, outputLatencyUs - getLatency() * 1000L);
         }
-        long presentedFrames = headFrames - downstreamLatencyUs * sampleRate / 1_000_000L;
+        long presentedFrames = headFrames - scaleTimeUs(downstreamLatencyUs) * sampleRate / 1_000_000L;
         if (presentedFrames <= 0) {
             return 0; // The playback head has not reached the output yet.
         }
@@ -467,7 +490,7 @@ public class DefaultAudioSink implements AudioSink {
             return;
         }
 
-        playheadOffsetsUs[nextPlayheadOffsetIndex] = playbackHeadPositionUs - systemTimeUs;
+        playheadOffsetsUs[nextPlayheadOffsetIndex] = playbackHeadPositionUs - scaleTimeUs(systemTimeUs);
         nextPlayheadOffsetIndex = (nextPlayheadOffsetIndex + 1) % MAX_PLAYHEAD_OFFSET_COUNT;
         if (playheadOffsetCount < MAX_PLAYHEAD_OFFSET_COUNT) {
             playheadOffsetCount++;
@@ -653,7 +676,11 @@ public class DefaultAudioSink implements AudioSink {
         if (elapsedSinceTimestampUs < 0) {
             elapsedSinceTimestampUs = 0;
         }
-        return timestampPositionUs + elapsedSinceTimestampUs;
+        return timestampPositionUs + scaleTimeUs(elapsedSinceTimestampUs);
+    }
+
+    private long scaleTimeUs(long timeUs) {
+        return (long) (timeUs * (double) playbackRate);
     }
 
     private long getPlaybackHeadPositionEstimateUs(long systemTimeUs) {
@@ -663,7 +690,7 @@ public class DefaultAudioSink implements AudioSink {
         long positionUs =
                 playheadOffsetCount == 0
                         ? getPlaybackHeadPositionUs()
-                        : systemTimeUs + smoothedPlayheadOffsetUs;
+                        : scaleTimeUs(systemTimeUs) + smoothedPlayheadOffsetUs;
         if (positionUs < 0) {
             return 0;
         }
