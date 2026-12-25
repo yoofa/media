@@ -1,6 +1,7 @@
 #include "common_encryption.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <span>
 #include <utility>
 #include "base/byte_utils.h"
@@ -113,8 +114,11 @@ status_t ReadProtection(DataSourceBase* source,
                        alternate.size()) != clear.data_size()) {
       return media::ERROR_IO;
     }
-    const auto start = original.begin() + (sinf.offset - entry.data_offset());
-    original.erase(start, start + sinf.size);
+    // The child lies within the 64 KiB entry bound above, even on 32-bit hosts.
+    const auto start =
+        original.begin() +
+        static_cast<std::ptrdiff_t>(sinf.offset - entry.data_offset());
+    original.erase(start, start + static_cast<std::ptrdiff_t>(sinf.size));
     protection.has_clear_alternate = original == alternate;
   }
   protection.scheme = scheme;
@@ -364,7 +368,8 @@ status_t ReadAuxiliary(DataSourceBase* source,
   }
   sizes.resize(count, fixed);
   if (!fixed && (z.data_size() - header - 5 != records ||
-                 source->ReadAt(pos + 5, sizes.data(), count) != records)) {
+                 !std::cmp_equal(source->ReadAt(pos + 5, sizes.data(), count),
+                                 records))) {
     return ERROR_MALFORMED;
   }
   off64_t length = 0;
