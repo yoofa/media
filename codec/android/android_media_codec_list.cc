@@ -52,9 +52,8 @@ FormatKeys GetFormatKeys(const CodecConfig& config, std::string_view mime) {
   if (!config.info.is_encoder) {
     keys.emplace_back(
         "feature-secure-playback",
-        config.crypto && config.crypto->RequiresSecureDecoder(std::string(mime))
-            ? 1
-            : 0);
+        config.crypto ? config.crypto->RequiresSecureDecoder(std::string(mime))
+                      : config.info.requires_secure_playback);
     keys.emplace_back("feature-tunneled-playback",
                       config.tunnel_audio_session_id > 0 ? 1 : 0);
   }
@@ -67,8 +66,18 @@ FormatKeys GetFormatKeys(const CodecConfig& config, std::string_view mime) {
     add("sample-rate", format.sample_rate());
     add("channel-count", ChannelLayoutToChannelCount(format.channel_layout()));
   } else if (format.stream_type() == MediaType::VIDEO) {
-    add("width", format.width());
-    add("height", format.height());
+    const auto* track = config.format->track_info();
+    if (!config.info.is_encoder && track &&
+        track->track_type == MediaType::VIDEO &&
+        track->video().adaptive_width > 0 &&
+        track->video().adaptive_height > 0) {
+      add("feature-adaptive-playback", 1);
+      add("width", track->video().adaptive_width);
+      add("height", track->video().adaptive_height);
+    } else {
+      add("width", format.width());
+      add("height", format.height());
+    }
     add("frame-rate", format.fps());
     const auto transfer = format.color_space().transfer();
     const bool pq = transfer == ColorSpace::TransferID::kSMPTEST2084;

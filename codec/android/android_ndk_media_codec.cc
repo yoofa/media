@@ -501,6 +501,15 @@ AMediaFormat* AndroidNdkMediaCodec::MediaMetaToAMediaFormat(
     if (width > 0 && height > 0) {
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_WIDTH, width);
       AMediaFormat_setInt32(ndk_format, AMEDIAFORMAT_KEY_HEIGHT, height);
+      const auto* track = format->track_info();
+      if (!is_encoder_ && track && track->track_type == MediaType::VIDEO &&
+          track->video().adaptive_width >= width &&
+          track->video().adaptive_height >= height) {
+        AMediaFormat_setInt32(ndk_format, "max-width",
+                              track->video().adaptive_width);
+        AMediaFormat_setInt32(ndk_format, "max-height",
+                              track->video().adaptive_height);
+      }
       AVE_LOG(LS_VERBOSE) << stream_tag << " MediaMetaToAMediaFormat: video "
                           << width << "x" << height;
     }

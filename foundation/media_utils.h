@@ -183,6 +183,10 @@ struct VideoTrackInfo {
 
   std::pair<int32_t, int32_t> frame_rate = {0, 1};
   std::pair<int32_t, int32_t> sample_aspect_ratio = {1, 1};
+
+  // Largest coded size requested for in-band adaptive playback.
+  int32_t adaptive_width = 0;
+  int32_t adaptive_height = 0;
 };
 
 struct SubtitleFont {
