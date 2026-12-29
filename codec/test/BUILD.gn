@@ -28,6 +28,7 @@ ave_library("codec_unittest_sources") {
   sources = [
     "codec_buffer_unittest.cc",
     "codec_id_unittest.cc",
+    "decoder_reuse_unittest.cc",
     "dummy_codec_unittest.cc",
     "simple_passthrough_codec_unittest.cc",
   ]
@@ -35,6 +36,7 @@ ave_library("codec_unittest_sources") {
     ":dummy_codec",
     "//media/codec:codec_buffer",
     "//media/codec:codec_id",
+    "//media/codec:decoder_reuse",
     "//media/codec:simple_passthrough_codec",
     "//media/foundation:media_meta",
     "//test:test_support",

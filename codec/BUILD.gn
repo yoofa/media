@@ -126,3 +126,17 @@ ave_library("simple_passthrough_codec") {
     "//base:utils",
   ]
 }
+
+ave_library("decoder_reuse") {
+  sources = [
+    "decoder_reuse.cc",
+    "decoder_reuse.h",
+  ]
+  deps = [
+    "//base:utils",
+    "//media/foundation:media_meta",
+  ]
+  if (is_android) {
+    deps += [ "android:android_ndk_media_codec" ]
+  }
+}
