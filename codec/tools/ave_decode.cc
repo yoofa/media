@@ -425,6 +425,8 @@ int main(int argc, char** argv) {
   bool output_eos = false;
   int64_t frame_count = 0;
   int64_t output_frame_count = 0;
+  uint64_t total_bytes_input = 0;
+  uint64_t total_bytes_output = 0;
 
   AVE_LOG(LS_INFO) << "Starting decode loop";
 
@@ -508,6 +510,7 @@ int main(int argc, char** argv) {
             result = codec->QueueInputBuffer(input_index);
             if (result == OK) {
               frame_count++;
+              total_bytes_input += frame_size;
               input_queued = true;
             } else {
               AVE_LOG(LS_ERROR) << "Failed to queue input buffer: " << result;
@@ -581,9 +584,12 @@ int main(int argc, char** argv) {
 
           output.write(reinterpret_cast<const char*>(output_buffer->data()),
                        static_cast<std::streamsize>(size));
-          output_frame_count++;
-          AVE_LOG(LS_VERBOSE) << "Output frame " << output_frame_count << ": "
-                              << size << " bytes";
+          if (output) {
+            output_frame_count++;
+            total_bytes_output += size;
+            AVE_LOG(LS_VERBOSE) << "Output frame " << output_frame_count << ": "
+                                << size << " bytes";
+          }
         } else if (eos_sent) {
           // If we sent EOS and got empty buffer, consider it as EOS
           AVE_LOG(LS_INFO) << "Received empty buffer after EOS, decoding done";
@@ -606,9 +612,6 @@ int main(int argc, char** argv) {
     }
   }
 
-  AVE_LOG(LS_INFO) << "Decoding completed. Input frames: " << frame_count
-                   << ", Output frames: " << output_frame_count;
-
   // Stop codec
   codec->Stop();
   codec->Release();
@@ -616,6 +619,9 @@ int main(int argc, char** argv) {
   input.close();
   output.close();
 
-  AVE_LOG(LS_INFO) << "Decoding completed. Total packets: " << frame_count;
+  AVE_LOG(LS_INFO) << "Decoding completed. Input frames: " << frame_count
+                   << ", Output frames: " << output_frame_count
+                   << ", Input bytes: " << total_bytes_input
+                   << ", Output bytes: " << total_bytes_output;
   return 0;
 }
