@@ -287,6 +287,9 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> read_buffer(buffer_size);
   bool input_eos = false;
   int64_t frame_count = 0;
+  int64_t output_frame_count = 0;
+  uint64_t total_bytes_input = 0;
+  uint64_t total_bytes_output = 0;
 
   while (!input_eos || !callback.output_available_indices_.empty()) {
     // Feed input
@@ -326,6 +329,7 @@ int main(int argc, char** argv) {
               break;
             }
             frame_count++;
+            total_bytes_input += bytes_read;
           } else if (input.eof()) {
             // EOF reached but no bytes read (exact multiple or empty file)
             input_eos = true;
@@ -359,7 +363,12 @@ int main(int argc, char** argv) {
           }
           output.write(reinterpret_cast<const char*>(output_buffer->data()),
                        static_cast<std::streamsize>(size));
-          AVE_LOG(LS_VERBOSE) << "Wrote " << size << " bytes to output";
+          if (output) {
+            output_frame_count++;
+            // Count codec payload only, excluding the Opus size prefix.
+            total_bytes_output += size;
+            AVE_LOG(LS_VERBOSE) << "Wrote " << size << " bytes to output";
+          }
         }
 
         codec->ReleaseOutputBuffer(output_index, false);
@@ -379,6 +388,9 @@ int main(int argc, char** argv) {
   input.close();
   output.close();
 
-  AVE_LOG(LS_INFO) << "Encoding completed. Total frames: " << frame_count;
+  AVE_LOG(LS_INFO) << "Encoding completed. Input frames: " << frame_count
+                   << ", Output frames: " << output_frame_count
+                   << ", Input bytes: " << total_bytes_input
+                   << ", Output bytes: " << total_bytes_output;
   return 0;
 }
